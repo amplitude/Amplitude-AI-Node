@@ -12,6 +12,7 @@ The platform runs the agent; the forwarder pulls or receives finished conversati
 |---|---|---|---|
 | Sierra | [sierra.md](./sierra.md) | Push delivery such as a webhook, EventBridge, or Pub/Sub, or the export API (format from your Sierra account team) | 2026-10-06 |
 | Decagon | [decagon.md](./decagon.md) | Scheduled pull from the conversation export API, windowed on last update | 2026-10-06 |
+| Scale GenAI Platform | [scale.md](./scale.md) | Scheduled pull of an application's threads and their messages, windowed on last update, with a 2-hour settle window | 2026-12-02 |
 | Fin (Intercom) | [fin.md](./fin.md) | Scheduled search and retrieve from the conversations API, plus an optional close webhook | 2026-10-06 |
 | Agentforce (Salesforce) | [agentforce.md](./agentforce.md) | Scheduled SQL over the Session Tracing tables in Data Cloud, once each trace is complete | 2026-10-06 |
 | Vapi (voice) | [vapi.md](./vapi.md) | Scheduled pull of ended calls from the calls API, windowed on last update | 2026-11-05 |
@@ -120,6 +121,7 @@ These URLs track `main`. Fetch the raw page for the source and follow "Part 2: C
 - Cursor Agent SDK: `https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/cursor-agent-sdk.md`
 - Sierra: `https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/sierra.md`
 - Decagon: `https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/decagon.md`
+- Scale: `https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/scale.md`
 - Fin: `https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/fin.md`
 - Agentforce: `https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/agentforce.md`
 - Vapi: `https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/vapi.md`

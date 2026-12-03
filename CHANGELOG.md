@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Scale GenAI Platform guide.** [docs/integrations/scale.md](docs/integrations/scale.md) covers conversations from a Scale application. A scheduled job lists the application's threads, reads each thread's messages from Scale's public API, maps them to `[Agent]` events with a 2-hour settle window, and posts them to the HTTP API. The guide is listed in `manifest.json`, the integrations README, `AGENTS.md`, `llms.txt`, and the root README. No new SDK API.
+
 ## 0.34.0
 
 ### Added

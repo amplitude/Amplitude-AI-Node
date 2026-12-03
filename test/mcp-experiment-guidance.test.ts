@@ -293,7 +293,7 @@ describe('AA-152586 experiment guidance', () => {
     });
 
     it('forwarder guides describe the array first and say no exposure event is sent', () => {
-      for (const name of ['sierra', 'agentforce', 'braintrust', 'decagon', 'fin', 'langfuse', 'langsmith']) {
+      for (const name of ['sierra', 'agentforce', 'braintrust', 'decagon', 'fin', 'langfuse', 'langsmith', 'scale']) {
         const text = readFileSync(join(ROOT, 'docs', 'integrations', `${name}.md`), 'utf8');
         expect(text, name).toContain('an array of `key:variant` strings that splits any chart by arm');
         expect(text, name).toContain('Neither the forwarder nor the SDK sends an exposure event');

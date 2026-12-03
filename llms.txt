@@ -39,6 +39,7 @@ amplitude-ai://instrument-guide
 [integrations]
 sierra=https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/sierra.md
 decagon=https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/decagon.md
+scale=https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/scale.md
 fin=https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/fin.md
 agentforce=https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/agentforce.md
 vapi=https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/vapi.md
