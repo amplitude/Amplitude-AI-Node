@@ -13,6 +13,7 @@ const RELEASE_RAW_PREFIX = 'https://raw.githubusercontent.com/amplitude/Amplitud
 const PLATFORM_PAGES = [
   'sierra.md',
   'decagon.md',
+  'scale.md',
   'fin.md',
   'agentforce.md',
   'vapi.md',

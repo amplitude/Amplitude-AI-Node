@@ -28,6 +28,23 @@
       "last_verified": "2026-10-06"
     },
     {
+      "id": "scale",
+      "name": "Scale GenAI Platform",
+      "category": "hosted_agent_platform",
+      "url": "https://github.com/amplitude/Amplitude-AI-Node/blob/main/docs/integrations/scale.md",
+      "raw_url": "https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/scale.md",
+      "extraction_methods": [
+        "export_api"
+      ],
+      "vendor_format_source": "vendor_public_api_reference_2026_12",
+      "ingestion_paths": [
+        "http_v2",
+        "batch_api",
+        "s3_import"
+      ],
+      "last_verified": "2026-12-02"
+    },
+    {
       "id": "fin",
       "name": "Fin",
       "category": "hosted_agent_platform",

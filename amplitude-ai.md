@@ -641,7 +641,7 @@ Sending an `[Agent] AI Response` with empty `$llm_message` content produces **no
 
 For platform integrations where installing the SDK isn't practical (e.g., Sierra's export API or push delivery, Intercom Fin, custom chat platforms), you can send `[Agent]` events directly to the [Amplitude HTTP V2 API](https://www.docs.developers.amplitude.com/analytics/apis/http-v2-api/).
 
-**Hosted agent platforms:** if the agent runs on Sierra or Decagon, stop here and follow the platform guide instead; each is a complete, self-contained procedure with a tested forwarder: [`docs/integrations/sierra.md`](docs/integrations/sierra.md), [`docs/integrations/decagon.md`](docs/integrations/decagon.md). Voice platforms (Vapi, Retell AI, ElevenLabs Agents, Bland AI) have their own guides; see Step 3l. For other platforms, the same guides' forwarder core works with your own `normalize` function.
+**Hosted agent platforms:** if the agent runs on Sierra, Decagon, or Scale, stop here and follow the platform guide instead; each is a complete, self-contained procedure with a tested forwarder: [`docs/integrations/sierra.md`](docs/integrations/sierra.md), [`docs/integrations/decagon.md`](docs/integrations/decagon.md), [`docs/integrations/scale.md`](docs/integrations/scale.md). Voice platforms (Vapi, Retell AI, ElevenLabs Agents, Bland AI) have their own guides; see Step 3l. For other platforms, the same guides' forwarder core works with your own `normalize` function.
 
 **Cursor Agent SDK:** Cursor runs the model loop, so `patch()` and `wrap()` never see the call. Forward live sessions from a hook. Cursor's fixture evals stay in Cursor. Follow [`docs/integrations/cursor-agent-sdk.md`](docs/integrations/cursor-agent-sdk.md).
 
