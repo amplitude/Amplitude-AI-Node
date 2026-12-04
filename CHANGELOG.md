@@ -5,7 +5,7 @@
 ### Behavior change
 - `[Agent] Session End` is now explicit-only. `agent.session().run()` / `runSync()` no longer send it on exit, the middleware no longer sends it after each response (`trackSessionEvents` now defaults to `false`), and `observe()` no longer ends a session it opened. Sessions without an explicit end close on the idle timeout (30 minutes by default), so Session Records arrive after the timeout plus ingestion.
 - To keep the old exit-time close for a one-shot job, pass `trackSessionEnd: true`. Apps already passing `trackSessionEnd: false` need no change; `false` also keeps `run()` from sending Session End when enrichments were attached.
-- If the app called `setEnrichments()`, exiting the session still sends Session End carrying those enrichments.
+- If the app called `setEnrichments()`, exiting the session still sends Session End carrying those enrichments, unless the session was opened with `trackSessionEnd: false`.
 - Internal consumers that pin an older `@amplitude/ai` (the pnpm catalog in the `javascript` repo) are not affected until they bump; check their `session.run()` and middleware usages then.
 
 ### Added
