@@ -1548,7 +1548,7 @@
     },
     {
       "event_type": "[Agent] Session End",
-      "description": "Fired when a session is explicitly closed by the SDK (via track_session_end() or Session context manager exit). Can carry optional enrichments and abandonment tracking. Triggers server-side enrichment when content_mode='full'.",
+      "description": "Fired when the app explicitly ends a session (via track_session_end(), or on Session exit when the app attached enrichments or opted in with track_session_end=True). Can carry optional enrichments and abandonment tracking. Triggers server-side enrichment when content_mode='full'.",
       "properties": [
         {
           "name": "[Agent] Session ID",

@@ -84,7 +84,7 @@ describe('Async session context', () => {
   it('Session.run() propagates exceptions and still ends session', async (): Promise<void> => {
     const mock = new MockAmplitudeAI();
     const agent = mock.agent('bot', { userId: 'u1' });
-    const session = agent.session({ sessionId: 's1' });
+    const session = agent.session({ trackSessionEnd: true, sessionId: 's1' });
 
     await expect(
       session.run(async () => {
@@ -98,7 +98,7 @@ describe('Async session context', () => {
   it('exception from user code is not suppressed', async (): Promise<void> => {
     const mock = new MockAmplitudeAI();
     const agent = mock.agent('bot', { userId: 'u1' });
-    const session = agent.session({ sessionId: 's1' });
+    const session = agent.session({ trackSessionEnd: true, sessionId: 's1' });
 
     const err = new TypeError('custom type error');
     await expect(
@@ -116,7 +116,7 @@ describe('Full session flows', () => {
   it('full session flow: user message -> ai response -> tool call -> session end', async (): Promise<void> => {
     const mock = new MockAmplitudeAI();
     const agent = mock.agent('chatbot', { userId: 'u1', env: 'test' });
-    const session = agent.session({ sessionId: 's1' });
+    const session = agent.session({ trackSessionEnd: true, sessionId: 's1' });
 
     await session.run(async (s) => {
       s.trackUserMessage('Hello');
@@ -196,7 +196,7 @@ describe('Idle timeout', () => {
   it('idle timeout is present on session end when set', async (): Promise<void> => {
     const mock = new MockAmplitudeAI();
     const agent = mock.agent('bot', { userId: 'u1' });
-    const session = agent.session({ sessionId: 's1', idleTimeoutMinutes: 30 });
+    const session = agent.session({ trackSessionEnd: true, sessionId: 's1', idleTimeoutMinutes: 30 });
 
     await session.run(async (s) => {
       s.trackUserMessage('Hi');
@@ -210,7 +210,7 @@ describe('Idle timeout', () => {
   it('idle timeout is omitted when not set', async (): Promise<void> => {
     const mock = new MockAmplitudeAI();
     const agent = mock.agent('bot', { userId: 'u1' });
-    const session = agent.session({ sessionId: 's1' });
+    const session = agent.session({ trackSessionEnd: true, sessionId: 's1' });
 
     await session.run(async (s) => {
       s.trackUserMessage('Hi');
@@ -232,7 +232,7 @@ describe('Idle timeout', () => {
   it('idle timeout with async session', async (): Promise<void> => {
     const mock = new MockAmplitudeAI();
     const agent = mock.agent('bot', { userId: 'u1' });
-    const session = agent.session({ sessionId: 's1', idleTimeoutMinutes: 60 });
+    const session = agent.session({ trackSessionEnd: true, sessionId: 's1', idleTimeoutMinutes: 60 });
 
     await session.run(async (s) => {
       await Promise.resolve();
@@ -278,7 +278,7 @@ describe('Idle timeout', () => {
   it('unbounded sentinel (-1) is forwarded on user message and session end', async (): Promise<void> => {
     const mock = new MockAmplitudeAI();
     const agent = mock.agent('bot', { userId: 'u1' });
-    const session = agent.session({ sessionId: 's1', idleTimeoutMinutes: -1 });
+    const session = agent.session({ trackSessionEnd: true, sessionId: 's1', idleTimeoutMinutes: -1 });
 
     await session.run(async (s) => {
       s.trackUserMessage('Long-running');
@@ -364,7 +364,7 @@ describe('Session userId behavior', () => {
   it('session userId appears on session end', async (): Promise<void> => {
     const mock = new MockAmplitudeAI();
     const agent = mock.agent('bot', { userId: 'agent-user' });
-    const session = agent.session({ sessionId: 's1', userId: 'session-user' });
+    const session = agent.session({ trackSessionEnd: true, sessionId: 's1', userId: 'session-user' });
 
     await session.run(async () => {
       // no-op
@@ -617,7 +617,7 @@ describe('Browser session_id propagation via Session', () => {
       deviceId: 'dev1',
       browserSessionId: '1716835200000',
     });
-    const session = agent.session({ sessionId: 's1' });
+    const session = agent.session({ trackSessionEnd: true, sessionId: 's1' });
 
     await session.run(async () => {
       // no-op — just triggers session end

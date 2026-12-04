@@ -1,5 +1,5 @@
 # llms-full.txt
-# @amplitude/ai 0.34.0 — Complete API Reference for AI Coding Agents
+# @amplitude/ai 0.35.0 — Complete API Reference for AI Coding Agents
 #
 # This file is the definitive guide for any coding agent instrumenting
 # a JavaScript/TypeScript AI application with @amplitude/ai.
@@ -113,17 +113,18 @@ const recipeAgent = shoppingAgent.child('recipe-agent', {
 Create a session for multi-turn tracking.
 ```
 const session = agent.session({
-  sessionId?: string,        // defaults to random UUID
+  sessionId?: string,        // your conversation ID, same on every turn (random UUID + one-time warning if omitted)
   userId?: string,
   deviceId?: string,
   browserSessionId?: string, // links to Amplitude browser session
   autoFlush?: boolean,       // auto-flush on completion (default: auto-detect serverless)
   experiments?: { key, variant, provider?, unit? }[], // overrides the agent's, by key
+  trackSessionEnd?: boolean, // send Session End when run() exits (default false)
 });
 ```
 
 ### session.run(fn) / session.runSync(fn)
-Execute code within session context. Auto-ends session when fn completes.
+Execute code within session context. Sends no Session End on exit unless `trackSessionEnd: true` or `s.setEnrichments()` was called.
 Provider calls inside run() are automatically tagged with session/agent identity.
 ```
 await session.run(async (s) => {
@@ -131,7 +132,9 @@ await session.run(async (s) => {
   // ... LLM calls are auto-tracked by provider wrappers ...
   s.trackAiMessage(response, model, provider, latencyMs);
 });
-// Session automatically ends here, [Agent] Session End emitted.
+// No Session End here. Where your app defines the end (user closes the chat,
+// ticket resolved), call agent.trackSessionEnd({ sessionId }); otherwise the
+// idle timeout closes the session.
 ```
 
 ### s.runAs(childAgent, fn) / s.runAsSync(childAgent, fn)
@@ -230,12 +233,13 @@ const session = agent.session({ context: extractContext(message.headers) });
 Signed context (`AMPLITUDE_AI_CONTEXT_KEYS` on both sides) joins the sender's session; anything else is linked with `[Agent] Peer Agent ID`. See "Agents in other processes" below.
 
 ### createAmplitudeAIMiddleware(opts)
-Express/Fastify/Hono middleware for automatic session tracking.
+Express/Fastify/Hono middleware that opens a session context per request. It sends no Session End unless `trackSessionEvents: true`.
 ```
 import { createAmplitudeAIMiddleware } from '@amplitude/ai';
 app.use(createAmplitudeAIMiddleware({
   amplitudeAI: ai,
   userIdResolver: (req) => req.user?.id ?? null, // authenticated user, not a request header
+  sessionIdResolver: (req) => req.body?.conversationId ?? null, // same on every turn
 }));
 ```
 
@@ -454,7 +458,7 @@ with code examples for every step. Read this for guided instrumentation.
 | [Agent] AI Response | Provider wrappers (auto) or s.trackAiMessage() |
 | [Agent] Tool Call | tool() HOF (auto) or s.trackToolCall() |
 | [Agent] Span | observe() HOF (auto) or s.trackSpan() |
-| [Agent] Session End | session.run() completion (auto) or s.trackSessionEnd() |
+| [Agent] Session End | agent.trackSessionEnd() (explicit), or session.run() exit with trackSessionEnd: true or setEnrichments() |
 | [Agent] Score | ai.score() or s.score() |
 | [Agent] Embedding | provider wrappers (auto) |
 | [Agent] Session Enrichment | s.trackSessionEnrichment() |

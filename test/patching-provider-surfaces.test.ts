@@ -198,4 +198,51 @@ describe('patching provider surfaces', () => {
 
     expect(ai.trackAiMessage).toHaveBeenCalledTimes(1);
   });
+
+  it('patchBedrock reads modelId and inferenceConfig from command.input', async (): Promise<void> => {
+    class ConverseCommand {
+      input = {
+        modelId: 'anthropic.claude-3-haiku-20240307-v1:0',
+        inferenceConfig: { temperature: 0.2, maxTokens: 64, topP: 0.9 },
+      };
+    }
+    mockBedrockSend.mockResolvedValueOnce({
+      output: { message: { content: [{ text: 'ok' }] } },
+      usage: { inputTokens: 1000, outputTokens: 1000, totalTokens: 2000 },
+    });
+
+    patchBedrock({ amplitudeAI: ai as never });
+    const client = new (FakeBedrockClient as unknown as new () => {
+      send: (command: unknown) => Promise<unknown>;
+    })();
+    await client.send(new ConverseCommand());
+
+    const call = ai.trackAiMessage.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(call.model).toBe('anthropic.claude-3-haiku-20240307-v1:0');
+    expect(call.temperature).toBe(0.2);
+    expect(call.maxOutputTokens).toBe(64);
+    expect(call.topP).toBe(0.9);
+    expect(call.totalCostUsd).toBeGreaterThan(0);
+  });
+
+  it('patchBedrock records no cost for an application inference profile ARN', async (): Promise<void> => {
+    const arn = 'arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc123';
+    class ConverseCommand {
+      input = { modelId: arn };
+    }
+    mockBedrockSend.mockResolvedValueOnce({
+      output: { message: { content: [{ text: 'ok' }] } },
+      usage: { inputTokens: 1000, outputTokens: 1000, totalTokens: 2000 },
+    });
+
+    patchBedrock({ amplitudeAI: ai as never });
+    const client = new (FakeBedrockClient as unknown as new () => {
+      send: (command: unknown) => Promise<unknown>;
+    })();
+    await client.send(new ConverseCommand());
+
+    const call = ai.trackAiMessage.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(call.model).toBe(arn);
+    expect(call.totalCostUsd).toBeNull();
+  });
 });

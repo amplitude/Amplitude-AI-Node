@@ -22,6 +22,7 @@ import {
   BEDROCK_AVAILABLE,
   extractBedrockInvokeModelResponse,
 } from './providers/bedrock.js';
+import { bedrockPricingModelId } from './providers/bedrock-pricing.js';
 import { _GeminiModule, GEMINI_AVAILABLE } from './providers/gemini.js';
 import { _MistralModule, MISTRAL_AVAILABLE } from './providers/mistral.js';
 import { _OpenAIModule, OPENAI_AVAILABLE } from './providers/openai.js';
@@ -642,7 +643,7 @@ export function patchBedrock(options: {
                 tracker,
                 err,
                 startTime,
-                args[0],
+                _bedrockCommandInput(args[0]),
                 'bedrock',
               );
             }
@@ -1574,7 +1575,7 @@ async function* _wrapPatchedBedrockStream(
     yield* stream;
     return;
   }
-  const opts = requestOpts as Record<string, unknown> | undefined;
+  const opts = _bedrockCommandInput(requestOpts);
   let model = String(opts?.modelId ?? 'unknown');
   let content = '';
   let finishReason = '';
@@ -1650,10 +1651,11 @@ async function* _wrapPatchedBedrockStream(
         const latencyMs = performance.now() - startTime;
 
         let costUsd: number | null = null;
-        if (inputTokens != null && outputTokens != null) {
+        const pricingModel = bedrockPricingModelId(model);
+        if (pricingModel != null && inputTokens != null && outputTokens != null) {
           try {
             costUsd = calculateCost({
-              modelName: model,
+              modelName: pricingModel,
               inputTokens,
               outputTokens,
               defaultProvider: 'bedrock',
@@ -2401,6 +2403,16 @@ function _trackGeminiResponseUnguarded(
   );
 }
 
+/**
+ * The params of a Bedrock command. Real AWS SDK commands carry them on
+ * `.input`; test fixtures may pass a plain params object directly.
+ */
+function _bedrockCommandInput(command: unknown): Record<string, unknown> | undefined {
+  if (command == null || typeof command !== 'object') return undefined;
+  const input = (command as { input?: unknown }).input;
+  return (input != null && typeof input === 'object' ? input : command) as Record<string, unknown>;
+}
+
 function _trackBedrockResponseUnguarded(
   ai: AmplitudeAI,
   response: unknown,
@@ -2421,16 +2433,17 @@ function _trackBedrockResponseUnguarded(
     | undefined;
   const textBlock = content?.find((b) => b.text != null);
   const usage = resp.usage as Record<string, number> | undefined;
-  const opts = requestOpts as Record<string, unknown> | undefined;
+  const opts = _bedrockCommandInput(requestOpts);
   const modelName = String(opts?.modelId ?? 'unknown');
   const inputTokens = usage?.inputTokens;
   const outputTokens = usage?.outputTokens;
 
   let costUsd: number | null = null;
-  if (inputTokens != null && outputTokens != null) {
+  const pricingModel = bedrockPricingModelId(modelName);
+  if (pricingModel != null && inputTokens != null && outputTokens != null) {
     try {
       costUsd = calculateCost({
-        modelName,
+        modelName: pricingModel,
         inputTokens,
         outputTokens,
         defaultProvider: 'bedrock',
@@ -2510,10 +2523,7 @@ function _trackBedrockInvokeModelResponseUnguarded(
   if (ctx == null) return;
   if (isTrackerManaged()) return;
 
-  const command = requestOpts as Record<string, unknown> | undefined;
-  // Real AWS SDK commands carry params on `.input`; test fixtures may pass a
-  // plain params object directly.
-  const input = (command?.input ?? command ?? {}) as Record<string, unknown>;
+  const input = _bedrockCommandInput(requestOpts) ?? {};
   const modelName = String(input.modelId ?? 'unknown');
 
   const resp = response as Record<string, unknown>;
@@ -2526,10 +2536,11 @@ function _trackBedrockInvokeModelResponseUnguarded(
   );
 
   let costUsd: number | null = null;
-  if (extracted.inputTokens != null && extracted.outputTokens != null) {
+  const pricingModel = bedrockPricingModelId(modelName);
+  if (pricingModel != null && extracted.inputTokens != null && extracted.outputTokens != null) {
     try {
       costUsd = calculateCost({
-        modelName,
+        modelName: pricingModel,
         inputTokens: extracted.inputTokens,
         outputTokens: extracted.outputTokens,
         defaultProvider: 'bedrock',

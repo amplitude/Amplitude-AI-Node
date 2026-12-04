@@ -86,7 +86,7 @@ describe('agent context guidance', () => {
       agentId: 'chat',
       providers: ['openai'],
     });
-    expect(out).toContain('agent.session({ userId: _userId })');
+    expect(out).toContain('agent.session({ sessionId: _sessionId, userId: _userId })');
     expect(out).not.toMatch(/\{[^}]*userId[^}]*\}\s*=\s*await req\.json\(\)/);
     expect(out).not.toMatch(/\{[^}]*sessionId[^}]*\}\s*=\s*await req\.json\(\)/);
     expect(out).toContain('context: extractContext(req.headers)');

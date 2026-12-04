@@ -46,7 +46,7 @@ describe('OpenAI-like E2E flow', () => {
       userId: 'user-42',
       env: 'production',
     });
-    const session = agent.session({ sessionId: 'e2e-session' });
+    const session = agent.session({ trackSessionEnd: true, sessionId: 'e2e-session' });
 
     await session.run(async (s) => {
       s.trackUserMessage('What is the capital of France?');
@@ -106,7 +106,7 @@ describe('OpenAI-like E2E flow', () => {
   it('multi-turn conversation with tool calls produces correct event sequence', async (): Promise<void> => {
     const mock = new MockAmplitudeAI();
     const agent = mock.agent('research-bot', { userId: 'user-7' });
-    const session = agent.session({ sessionId: 'multi-turn' });
+    const session = agent.session({ trackSessionEnd: true, sessionId: 'multi-turn' });
 
     await session.run(async (s) => {
       s.trackUserMessage('Find papers about transformers');
@@ -232,7 +232,7 @@ describe('OpenAI-like E2E flow', () => {
   it('session end is always emitted even when run callback throws', async (): Promise<void> => {
     const mock = new MockAmplitudeAI();
     const agent = mock.agent('bot', { userId: 'u1' });
-    const session = agent.session({ sessionId: 'throw-sess' });
+    const session = agent.session({ trackSessionEnd: true, sessionId: 'throw-sess' });
 
     await expect(
       session.run(async (s) => {

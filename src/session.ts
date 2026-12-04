@@ -1,12 +1,14 @@
 /**
  * Session context manager using Node.js AsyncLocalStorage.
  *
- * Use `.run()` to execute code within session context. The session
- * auto-ends when the callback completes, emitting `[Agent] Session End`.
+ * Use `.run()` to execute code within session context. `[Agent] Session End`
+ * is an explicit app event: `run()` does not send it unless you opt in with
+ * `trackSessionEnd: true` or attached enrichments with `setEnrichments()`.
+ * Open-ended sessions close on the idle timeout.
  *
  * @example
  * ```typescript
- * const session = agent.session();
+ * const session = agent.session({ sessionId: conversationId });
  * await session.run(async (s) => {
  *   s.trackUserMessage('What is retention?');
  *   s.trackAiMessage('Retention is...', 'gpt-4', 'openai', 200);
@@ -53,6 +55,7 @@ import type { PrivacyConfig } from './core/privacy.js';
 import { PROP_SESSION_REPLAY_ID } from './core/tracking.js';
 import { isServerless } from './serverless.js';
 import { getLogger } from './utils/logger.js';
+import { warnGeneratedSessionId } from './utils/session-warning.js';
 
 let _warnedRunSyncAutoFlush = false;
 function _warnRunSyncAutoFlush(): void {
@@ -115,9 +118,13 @@ export interface SessionOptions {
   /**
    * Emit `[Agent] Session End` when `run()` finishes.
    *
-   * - `true` (default) — always emit session-end
-   * - `false` — suppress, useful for middleware/delegation contexts
-   *   where the caller manages session lifecycle externally
+   * - `undefined` (default) — emit only if `setEnrichments()` was called,
+   *   so the enrichments are delivered
+   * - `true` — always emit, for a one-shot job whose `run()` is the whole session
+   * - `false` — never emit, even with enrichments
+   *
+   * Otherwise end the session where your app defines the end with
+   * `agent.trackSessionEnd({ sessionId })`, or let the idle timeout close it.
    */
   trackSessionEnd?: boolean;
   /**
@@ -147,6 +154,8 @@ export class Session {
   _skipAutoUserTracking = false;
   private _agent: BoundAgent;
   private _enrichments: SessionEnrichments | null = null;
+  private readonly _suppressSessionEnd: boolean;
+  private readonly _generatedSessionId: boolean;
   private _sessionReplayId: string | null;
   // `runAs` children share the root session's experiments: the root owns
   // `_experiments`; children read through `_root()` and are listed in
@@ -175,7 +184,9 @@ export class Session {
     this._inbound = inbound;
     this._parentAgentId = inbound?.parentAgentId ?? null;
     if (inbound?.traceId) this.traceId = inbound.traceId;
-    this.sessionId = opts.sessionId ?? inbound?.sessionId ?? randomUUID();
+    const sessionId = opts.sessionId ?? inbound?.sessionId;
+    this._generatedSessionId = sessionId == null;
+    this.sessionId = sessionId ?? randomUUID();
     this.idleTimeoutMinutes = opts.idleTimeoutMinutes ?? null;
     this.userId = opts.userId ?? inbound?.userId ?? null;
     this.deviceId =
@@ -187,7 +198,8 @@ export class Session {
     this._experiments = mergeExperiments(opts.experiments);
     this.autoFlush = opts.autoFlush ?? isServerless();
     this.flushTimeoutMs = normalizeFlushTimeoutMs(opts.flushTimeoutMs);
-    this.trackSessionEnd = opts.trackSessionEnd ?? true;
+    this.trackSessionEnd = opts.trackSessionEnd ?? false;
+    this._suppressSessionEnd = opts.trackSessionEnd === false;
     this._agent = agent;
     this._sessionReplayId =
       this.deviceId && this.browserSessionId
@@ -312,6 +324,11 @@ export class Session {
     return this.traceId;
   }
 
+  /**
+   * Attach end-of-session enrichments. `run()` / `runSync()` then send
+   * `[Agent] Session End` carrying them on exit, unless the session was
+   * opened with `trackSessionEnd: false`.
+   */
   setEnrichments(enrichments: SessionEnrichments): void {
     this._enrichments = enrichments;
   }
@@ -326,6 +343,7 @@ export class Session {
    * after the handler returns.
    */
   async run<T>(fn: (session: Session) => T | Promise<T>): Promise<T> {
+    if (this._generatedSessionId) warnGeneratedSessionId();
     if (this.traceId == null) this.traceId = randomUUID();
     const ctx = this._buildSessionContext();
     this._contexts.add(ctx);
@@ -334,7 +352,7 @@ export class Session {
       return result;
     } finally {
       this._contexts.delete(ctx);
-      if (this.trackSessionEnd) this._autoEnd();
+      if (this._shouldEndOnExit()) this._autoEnd();
       if (this.autoFlush) {
         await this._flush();
       }
@@ -352,6 +370,7 @@ export class Session {
     if (this.autoFlush) {
       _warnRunSyncAutoFlush();
     }
+    if (this._generatedSessionId) warnGeneratedSessionId();
     if (this.traceId == null) this.traceId = randomUUID();
     const ctx = this._buildSessionContext();
     this._contexts.add(ctx);
@@ -359,7 +378,7 @@ export class Session {
       return _sessionStorage.run(ctx, () => fn(this));
     } finally {
       this._contexts.delete(ctx);
-      if (this.trackSessionEnd) this._autoEnd();
+      if (this._shouldEndOnExit()) this._autoEnd();
     }
   }
 
@@ -429,6 +448,11 @@ export class Session {
       childSession._contexts.delete(ctx);
       this._children.delete(childSession);
     }
+  }
+
+  private _shouldEndOnExit(): boolean {
+    if (this._suppressSessionEnd) return false;
+    return this.trackSessionEnd || this._enrichments != null;
   }
 
   private _autoEnd(): void {
@@ -508,6 +532,7 @@ export class Session {
   private _inject<T extends Record<string, unknown>>(kwargs: T): T {
     const merged = { ...kwargs } as Record<string, unknown>;
     if (merged.sessionId == null) merged.sessionId = this.sessionId;
+    if (this._generatedSessionId && merged.sessionId === this.sessionId) warnGeneratedSessionId();
     if (this.traceId != null && merged.traceId == null)
       merged.traceId = this.traceId;
     if (this.userId != null && merged.userId == null)

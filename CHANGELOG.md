@@ -2,8 +2,21 @@
 
 ## Unreleased
 
+### Behavior change
+- `[Agent] Session End` is now explicit-only. `agent.session().run()` / `runSync()` no longer send it on exit, the middleware no longer sends it after each response (`trackSessionEvents` now defaults to `false`), and `observe()` no longer ends a session it opened. Sessions without an explicit end close on the idle timeout (30 minutes by default), so Session Records arrive after the timeout plus ingestion.
+- To keep the old exit-time close for a one-shot job, pass `trackSessionEnd: true`. Apps already passing `trackSessionEnd: false` need no change; `false` also keeps `run()` from sending Session End when enrichments were attached.
+- If the app called `setEnrichments()`, exiting the session still sends Session End carrying those enrichments.
+- Internal consumers that pin an older `@amplitude/ai` (the pnpm catalog in the `javascript` repo) are not affected until they bump; check their `session.run()` and middleware usages then.
+
 ### Added
+- **One-time warning for generated session IDs.** When the SDK has to make up a session ID (`agent.session()` without `sessionId` or an inbound context, the middleware without a `sessionIdResolver`, `observe()` outside a session, `trackConversation()` without `sessionId`), it logs once per process: `No sessionId: generated a random one per call. Each call becomes its own session. Pass sessionId=<conversation id> or use agent.session(...). See https://amplitude.com/docs/amplitude-ai/agent-analytics/sessions`. `agent.session()` warns only once the generated ID is used, so a tracker that supplies its own session ID (`CodexSDKTracker`) stays quiet. Set `AMPLITUDE_AI_QUIET_SESSION_WARNING=1` to silence it. The middleware's `sessionIdResolver` may now return `null` to fall back to a generated ID.
+- **Bedrock pricing aliases.** `new Bedrock({ ..., modelAliases: { [arn]: '<base model id>' } })` (also `wrap(client, ai, { modelAliases })`) and a per-call `amplitudePricingModelId` price an application inference profile ARN as its base model. The alias is used only for the cost lookup; `[Agent] Model Name` keeps the `modelId` you sent, and `amplitudePricingModelId` is never sent to Bedrock. Foundation-model and system inference profile ARNs are priced by the model ID they contain. An application inference profile ARN without an alias warns once per ARN and records no cost instead of a wrong one.
+- **Generated code keeps one session per conversation.** `instrument_file` (advanced tier) defines the agent at module level, adds `const _sessionId` with `// TODO(required): your conversation/thread/ticket ID, same on every turn`, passes it to `agent.session({ sessionId, userId })`, and leaves a commented `agent.trackSessionEnd({ sessionId: _sessionId })` with the note `Only where your app defines the end (user closes the chat, ticket resolved). Otherwise omit it; the idle timeout closes the session.` The generated verify test runs two turns with the same `sessionId` and asserts both carry the same `[Agent] Session ID`, no Session End until `agent.trackSessionEnd()`, then exactly one. `AGENTS.md` and `llms-full.txt` carry the same session rule.
 - **Scale GenAI Platform guide.** [docs/integrations/scale.md](docs/integrations/scale.md) covers conversations from a Scale application. A scheduled job lists the application's threads, reads each thread's messages from Scale's public API, maps them to `[Agent]` events with a 2-hour settle window, and posts them to the HTTP API. The guide is listed in `manifest.json`, the integrations README, `AGENTS.md`, `llms.txt`, and the root README. No new SDK API.
+
+### Fixed
+- **Patched Bedrock Converse recorded model `unknown`.** `patch()` read `modelId` and `inferenceConfig` from the AWS SDK command object, but real `ConverseCommand` / `ConverseStreamCommand` instances carry them on `.input`. Every patched Converse call, streamed or not, and every patched Bedrock error recorded `[Agent] Model Name` = `unknown`, no cost, and no temperature / max tokens / top-p. They are now read from `.input`, as the InvokeModel path already did.
+- **`instrument_file` output parses.** The advanced-tier route handler wrapping dropped the handler's closing brace, and the Express / Hono wrapping never closed `session.run(...)`. Both now close the session before the handler's own brace.
 
 ## 0.34.0
 

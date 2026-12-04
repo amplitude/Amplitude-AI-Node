@@ -529,7 +529,7 @@ describe('Session replay ID injection', () => {
       deviceId: 'dev1',
       browserSessionId: 'bsess1',
     });
-    const session = agent.session({ sessionId: 'test-sess' });
+    const session = agent.session({ trackSessionEnd: true, sessionId: 'test-sess' });
 
     await session.run(async () => {
       // session auto-ends after run
@@ -567,7 +567,7 @@ describe('Idle timeout injection', () => {
   it('passes idleTimeoutMinutes to session end event', async (): Promise<void> => {
     const mock = new MockAmplitudeAI();
     const agent = mock.agent('bot', { userId: 'u1' });
-    const session = agent.session({ sessionId: 's1', idleTimeoutMinutes: 15 });
+    const session = agent.session({ trackSessionEnd: true, sessionId: 's1', idleTimeoutMinutes: 15 });
 
     await session.run(async () => {
       // auto-end fires
@@ -581,7 +581,7 @@ describe('Idle timeout injection', () => {
   it('omits idleTimeoutMinutes when not set', async (): Promise<void> => {
     const mock = new MockAmplitudeAI();
     const agent = mock.agent('bot', { userId: 'u1' });
-    const session = agent.session({ sessionId: 's1' });
+    const session = agent.session({ trackSessionEnd: true, sessionId: 's1' });
 
     await session.run(async () => {
       // auto-end fires

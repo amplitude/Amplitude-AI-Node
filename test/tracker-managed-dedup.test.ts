@@ -84,7 +84,7 @@ describe('Session auto traceId', () => {
 });
 
 describe('trackSessionEnd option', () => {
-  it('run() emits Session End by default', async (): Promise<void> => {
+  it('run() does not emit Session End by default', async (): Promise<void> => {
     const mock = new MockAmplitudeAI();
     const agent = mock.agent('bot', { userId: 'u1' });
     const session = agent.session({ sessionId: 's1' });
@@ -95,7 +95,7 @@ describe('trackSessionEnd option', () => {
     const sessionEndEvents = events.filter(
       (e) => e.event_type === EVENT_SESSION_END,
     );
-    expect(sessionEndEvents.length).toBe(1);
+    expect(sessionEndEvents.length).toBe(0);
   });
 
   it('run() suppresses Session End when trackSessionEnd=false', async (): Promise<void> => {

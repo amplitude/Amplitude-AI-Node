@@ -156,7 +156,7 @@ describe('session({ context })', () => {
   it('stamps events tracked on the session outside run(), and session end', async () => {
     const context = extractA2aMetadata(buyerMetadata(unsigned), { policy: unsigned });
     const ai = new MockAmplitudeAI();
-    const session = ai.agent('seller', { userId: 'seller-user' }).session({ context });
+    const session = ai.agent('seller', { userId: 'seller-user' }).session({ trackSessionEnd: true, context });
     session.trackAiMessage('ok', 'gpt-4o', 'openai', 10);
     expect(props(ai, '[Agent] AI Response')[PROP_CONTEXT_TRUST]).toBe('untrusted');
     await session.run(() => {});

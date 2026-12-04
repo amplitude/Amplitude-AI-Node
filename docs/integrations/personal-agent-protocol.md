@@ -118,7 +118,7 @@ export function endPoppyConversation(
 }
 ```
 
-Python is the same, with one difference: `with agent.session(...)` sends Session End when the block exits, so pass `track_session_end=False` on each turn. Then call `agent.track_session_end(session_id=..., device_id=..., user_id=...)` when the conversation closes.
+Python is the same: call `agent.track_session_end(session_id=..., device_id=..., user_id=...)` when the conversation closes. No flag is needed on current versions (`@amplitude/ai` 0.35.0, `amplitude-ai` 1.31.0 and later), where a session sends no Session End on exit. On earlier versions, pass `trackSessionEnd: false` (Python: `track_session_end=False`) on each turn.
 
 `[Agent] Context` is sent in the default `full` content mode. In `metadata_only` mode the SDK drops it, so the `poppy_personal_agent` filter is not available.
 
@@ -136,7 +136,7 @@ Send `[Agent] Session End` once per conversation, when your server sets the conv
 
 If a conversation never closes, Amplitude closes the session with its lifecycle rules: 30 minutes without a qualifying agent event by default, and 24 hours from the session start when no per-session override is set. The first close is the one that counts. Events that arrive after the close are stored and do not recompute the session's enrichment. If your conversations can pause for hours, set `idleTimeoutMinutes` (Python: `idle_timeout_minutes`) on the session. The values and the tradeoffs are in [How sessions close](https://amplitude.com/docs/amplitude-ai/agent-analytics/sessions#how-sessions-close).
 
-If your Personal Agent Protocol endpoints use `createAmplitudeAIMiddleware`, pass `trackSessionEvents: false` and a `sessionIdResolver` that returns the Conversation ID. In Python, pass `track_session_events=False` and `session_id_resolver`. Otherwise the middleware ends the session after every request.
+If your Personal Agent Protocol endpoints use `createAmplitudeAIMiddleware`, pass a `sessionIdResolver` that returns the Conversation ID (Python: `session_id_resolver`). On versions before `@amplitude/ai` 0.35.0 and `amplitude-ai` 1.31.0, also pass `trackSessionEvents: false` (Python: `track_session_events=False`); otherwise those versions end the session after every request.
 
 ## Product events
 
@@ -187,10 +187,10 @@ Do not guess. If you cannot find where the server verifies the `Poppy-Session` h
 
 1. Find where the server verifies the `Poppy-Session` header. Use only claims from that verified token.
 2. Map the claims: the Conversation ID from the request URL, and `sid`, `sub`, `iss` and `agent_id` from the token.
-3. On each turn, open the session with the Conversation ID as `sessionId`, `poppyDeviceId(claims)` as `deviceId`, and the product user ID as `userId` only after sign-in. Do not wrap the turn in `session.run()`. In Python, pass `track_session_end=False`.
+3. On each turn, open the session with the Conversation ID as `sessionId`, `poppyDeviceId(claims)` as `deviceId`, and the product user ID as `userId` only after sign-in. On versions before `@amplitude/ai` 0.35.0 and `amplitude-ai` 1.31.0, do not wrap the turn in `session.run()`, and in Python pass `track_session_end=False`.
 4. Set `messageSource` from the message's `author.type`: `personal_agent` for `agent`, `user` for `human`. Never use `agent`.
 5. Put `poppy_personal_agent`, `poppy_session_id` and, when present, `poppy_agent_id` in the agent's `context`.
-6. Send one Session End where the server sets `closed` to `true`. If the app uses `createAmplitudeAIMiddleware`, set `trackSessionEvents: false` and a `sessionIdResolver` that returns the Conversation ID.
+6. Send one Session End where the server sets `closed` to `true`. If the app uses `createAmplitudeAIMiddleware`, set a `sessionIdResolver` that returns the Conversation ID (and `trackSessionEvents: false` on the older versions above).
 7. Add `poppy_session_id` and `poppy_personal_agent` to the product events the server already sends for verified Personal Agent Protocol requests, with the same `device_id` and `user_id`.
 8. Scrub content before it leaves the app. Follow [privacy.md](./privacy.md).
 9. Run one conversation with a personal agent turn, a user turn and a close, and confirm the checklist below.

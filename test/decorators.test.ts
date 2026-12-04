@@ -339,13 +339,10 @@ describe('observe() HOF', () => {
 
     const spanEvents = mock.getEvents(EVENT_SPAN);
     expect(spanEvents).toHaveLength(1);
+    const spanProps = spanEvents[0]?.event_properties as Record<string, unknown>;
+    expect(spanProps[PROP_SESSION_ID]).toBeDefined();
 
-    const sessionEndEvents = mock.getEvents(EVENT_SESSION_END);
-    expect(sessionEndEvents).toHaveLength(1);
-    const endEvent = sessionEndEvents[0];
-    if (!endEvent) throw new Error('Expected event');
-    const endProps = endEvent.event_properties as Record<string, unknown>;
-    expect(endProps[PROP_SESSION_ID]).toBeDefined();
+    expect(mock.getEvents(EVENT_SESSION_END)).toHaveLength(0);
   });
 
   it('attaches to existing session', async (): Promise<void> => {
@@ -550,7 +547,7 @@ describe('observe() expanded', () => {
     expect(props[PROP_SESSION_ID]).toBe('obs-session');
   });
 
-  it('observe without session creates new session and ends it', async (): Promise<void> => {
+  it('observe without session creates a session and leaves it open', async (): Promise<void> => {
     const mock = new MockAmplitudeAI();
     ToolCallTracker.setAmplitude(mock.amplitude, 'u1');
 
@@ -563,7 +560,7 @@ describe('observe() expanded', () => {
     await observed();
 
     expect(mock.getEvents(EVENT_SPAN)).toHaveLength(1);
-    expect(mock.getEvents(EVENT_SESSION_END)).toHaveLength(1);
+    expect(mock.getEvents(EVENT_SESSION_END)).toHaveLength(0);
   });
 });
 

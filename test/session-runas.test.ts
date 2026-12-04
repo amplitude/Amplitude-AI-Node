@@ -74,7 +74,7 @@ describe('Session.runAs()', () => {
     const mock = new MockAmplitudeAI();
     const parent = mock.agent('orchestrator', { userId: 'u1' });
     const child = parent.child('researcher');
-    const session = parent.session({ sessionId: 's1' });
+    const session = parent.session({ sessionId: 's1', trackSessionEnd: true });
 
     await session.run(async (s) => {
       await s.runAs(child, async (cs) => {
@@ -218,7 +218,7 @@ describe('Session.runAs()', () => {
     const mock = new MockAmplitudeAI();
     const parent = mock.agent('orchestrator', { userId: 'u1' });
     const child = parent.child('researcher');
-    const session = parent.session({ sessionId: 's1' });
+    const session = parent.session({ trackSessionEnd: true, sessionId: 's1' });
 
     await session.run(async (s) => {
       await expect(

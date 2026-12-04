@@ -239,7 +239,7 @@ describe('addExperiments', () => {
     const mock = new MockAmplitudeAI();
     mock
       .agent('bot', { userId: 'user-1' })
-      .session({ sessionId: 's1' })
+      .session({ trackSessionEnd: true, sessionId: 's1' })
       .runSync((s) => {
         s.trackUserMessage('before');
         expect(addExperiments([{ key: 'planner', variant: 'v2', provider: 'statsig' }])).toBe(true);
@@ -310,7 +310,7 @@ describe('addExperiments', () => {
     const mock = new MockAmplitudeAI();
     const parent = mock.agent('orchestrator', { userId: 'user-1' });
     const child = parent.child('researcher');
-    await parent.session({ sessionId: 's1' }).run(async (s) => {
+    await parent.session({ trackSessionEnd: true, sessionId: 's1' }).run(async (s) => {
       await s.runAs(child, async (cs) => {
         addExperiments([{ key: 'planner', variant: 'v2' }]);
         cs.trackSpan('lookup', 1);

@@ -351,7 +351,7 @@ export class BoundAgent {
    * (~30 min). Positive values up to 90 days (129600) are honored; larger
    * values are clamped to 90 days. Set to `-1` when you intend to end the
    * session explicitly: it is enriched early when an explicit
-   * `[Agent] Session End` is emitted (e.g. on `run`/`end`), and otherwise
+   * `[Agent] Session End` is emitted (`trackSessionEnd()`), and otherwise
    * auto-closes after a 90-day inactivity backstop — so a session that is never
    * explicitly ended still flushes eventually rather than leaking open.
    *
@@ -369,9 +369,12 @@ export class BoundAgent {
       tags?: string[] | null;
       experiments?: ExperimentInput[] | null;
       /**
-       * Emit `[Agent] Session End` when `run()` finishes (default `true`).
-       * Pass `false` when one session spans many `run()` calls and you end
-       * it yourself with `trackSessionEnd`.
+       * Emit `[Agent] Session End` when `run()` finishes. Off by default:
+       * Session End is an explicit app event, so a session that spans many
+       * `run()` calls closes on the idle timeout or when you call
+       * `trackSessionEnd({ sessionId })`. `run()` still sends it when
+       * `setEnrichments()` was called. Pass `true` for a one-shot job; pass
+       * `false` to suppress it even with enrichments.
        */
       trackSessionEnd?: boolean;
       /**
