@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.35.0
 
 ### Behavior change
 - `[Agent] Session End` is now explicit-only. `agent.session().run()` / `runSync()` no longer send it on exit, the middleware no longer sends it after each response (`trackSessionEvents` now defaults to `false`), and `observe()` no longer ends a session it opened. Sessions without an explicit end close on the idle timeout (30 minutes by default), so Session Records arrive after the timeout plus ingestion.
