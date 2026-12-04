@@ -88,6 +88,12 @@ describe('generated session ID warning', () => {
     expect(sessionWarnings()).toBe(1);
   });
 
+  it('stays quiet in the middleware for untracked requests', (): void => {
+    const mock = new MockAmplitudeAI();
+    runMiddleware(createAmplitudeAIMiddleware({ amplitudeAI: mock, userIdResolver: () => null }));
+    expect(sessionWarnings()).toBe(0);
+  });
+
   it('stays quiet in the middleware when sessionIdResolver returns an ID', (): void => {
     const mock = new MockAmplitudeAI();
     runMiddleware(

@@ -129,7 +129,9 @@ export function createAmplitudeAIMiddleware(options: MiddlewareOptions) {
     const userId = userIdResolver(req) ?? inbound?.userId ?? null;
     const deviceId = deviceIdResolver?.(req) ?? null;
     const resolvedSessionId = inbound?.sessionId ?? sessionIdResolver?.(req);
-    if (resolvedSessionId == null) warnGeneratedSessionId();
+    if (resolvedSessionId == null && (userId != null || deviceId != null)) {
+      warnGeneratedSessionId();
+    }
     const sessionId = resolvedSessionId ?? randomUUID();
     const parentAgentId = inbound?.parentAgentId ?? null;
 
