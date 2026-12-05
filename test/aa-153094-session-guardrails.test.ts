@@ -361,7 +361,7 @@ describe('generated code', () => {
     expect(out).toContain(`// ${SESSION_ID_TODO}`);
     expect(out).toContain('sessionId: _sessionId');
     expect(out).toContain(`// ${SESSION_END_NOTE}`);
-    expect(out).toContain('// agent.trackSessionEnd({ sessionId: _sessionId });');
+    expect(out).toContain('// agent.trackSessionEnd({ sessionId: _sessionId, userId: _userId ?? undefined });');
     expect(out.indexOf('const agent =')).toBeLessThan(out.search(/app\.post|export async function POST/));
     expect(syntaxErrors(out)).toEqual([]);
   });

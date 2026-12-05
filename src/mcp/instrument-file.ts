@@ -243,7 +243,7 @@ function addSessionWrapping(
 
   const agentLine = `const agent = ai.agent(${quote(agentId)});`;
   const sessionEndNote = (indent: string): string =>
-    `${indent}// ${SESSION_END_NOTE}\n${indent}// agent.trackSessionEnd({ sessionId: _sessionId });\n`;
+    `${indent}// ${SESSION_END_NOTE}\n${indent}// agent.trackSessionEnd({ sessionId: _sessionId, userId: _userId ?? undefined });\n`;
 
   // Define the agent at module level and wrap the handler body in session.run().
   if (ROUTE_HANDLER_RE.test(result)) {
