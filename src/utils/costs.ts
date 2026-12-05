@@ -284,6 +284,37 @@ export function getGenaiPriceLookupCandidates(
   modelName: string,
   defaultProvider?: string,
 ): Array<{ model: string; providerId?: string }> {
+  let model = modelName;
+  let provider = defaultProvider;
+  if (model.startsWith(LITELLM_BEDROCK_PREFIX)) {
+    model = model.slice(LITELLM_BEDROCK_PREFIX.length);
+    provider = provider ?? 'bedrock';
+  }
+  const candidates = lookupCandidates(model, provider);
+  if (provider == null && !hasExplicitProvider(model) && BEDROCK_MODEL_ID_RE.test(model)) {
+    // Callers that don't know the provider would otherwise miss Bedrock-only models (Nova,
+    // Llama, Mistral). Bedrock candidates go last so models that already price keep their price.
+    const seen = new Set(candidates.map((c) => `${c.model}::${c.providerId ?? ''}`));
+    for (const c of lookupCandidates(model, 'bedrock')) {
+      if (!seen.has(`${c.model}::${c.providerId ?? ''}`)) candidates.push(c);
+    }
+  }
+  return candidates;
+}
+
+const LITELLM_BEDROCK_PREFIX = 'bedrock/';
+/** `[region.]vendor.model` ending in a Bedrock version suffix, e.g. `us.amazon.nova-pro-v1:0`. */
+const BEDROCK_MODEL_ID_RE = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[\w.-]+?(-v\d+(:\d+)?|:\d+)$/;
+
+function hasExplicitProvider(modelName: string): boolean {
+  if (!modelName.includes(':')) return false;
+  return !modelName.slice(0, modelName.indexOf(':')).includes('.');
+}
+
+function lookupCandidates(
+  modelName: string,
+  defaultProvider?: string,
+): Array<{ model: string; providerId?: string }> {
   const stripped = stripProviderPrefix(modelName);
   const prefix = modelName.includes(':')
     ? modelName.slice(0, modelName.indexOf(':'))

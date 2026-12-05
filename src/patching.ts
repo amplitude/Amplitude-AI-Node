@@ -1604,6 +1604,8 @@ async function* _wrapPatchedBedrockStream(
   let inputTokens: number | undefined;
   let outputTokens: number | undefined;
   let totalTokens: number | undefined;
+  let cacheReadTokens: number | undefined;
+  let cacheWriteTokens: number | undefined;
   const streamToolCalls: Array<Record<string, unknown>> = [];
   let currentToolUse: Record<string, unknown> | null = null;
   let isError = false;
@@ -1652,12 +1654,14 @@ async function* _wrapPatchedBedrockStream(
         }
         const usage = (event.metadata as Record<string, unknown> | undefined)
           ?.usage as Record<string, unknown> | undefined;
-        if (typeof usage?.inputTokens === 'number')
-          inputTokens = usage.inputTokens;
-        if (typeof usage?.outputTokens === 'number')
-          outputTokens = usage.outputTokens;
-        if (typeof usage?.totalTokens === 'number')
-          totalTokens = usage.totalTokens;
+        if (usage != null) {
+          const u = _bedrockUsage(usage);
+          if (u.cacheReadTokens != null) cacheReadTokens = u.cacheReadTokens;
+          if (u.cacheWriteTokens != null) cacheWriteTokens = u.cacheWriteTokens;
+          if (u.inputTokens != null) inputTokens = u.inputTokens;
+          if (u.outputTokens != null) outputTokens = u.outputTokens;
+          if (u.totalTokens != null) totalTokens = u.totalTokens;
+        }
       } catch (trackingError) {
         warnTrackingFailure(trackingError);
       }
@@ -1680,6 +1684,8 @@ async function* _wrapPatchedBedrockStream(
               modelName: pricingModel,
               inputTokens,
               outputTokens,
+              cacheReadInputTokens: cacheReadTokens ?? 0,
+              cacheCreationInputTokens: cacheWriteTokens ?? 0,
               defaultProvider: 'bedrock',
             });
           } catch {
@@ -1700,6 +1706,8 @@ async function* _wrapPatchedBedrockStream(
           inputTokens,
           outputTokens,
           totalTokens,
+          cacheReadTokens,
+          cacheCreationTokens: cacheWriteTokens,
           totalCostUsd: costUsd,
           finishReason,
           toolCalls:
@@ -2426,6 +2434,33 @@ function _trackGeminiResponseUnguarded(
 }
 
 /**
+ * Converse usage with cache-inclusive `inputTokens`. Bedrock reports
+ * `inputTokens` without the cache read/write buckets; cost and the emitted
+ * count both expect the total, the same as the `Bedrock` wrapper.
+ */
+function _bedrockUsage(usage: unknown): {
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+} {
+  const u = (usage ?? {}) as Record<string, unknown>;
+  const num = (v: unknown): number | undefined => (typeof v === 'number' ? v : undefined);
+  const rawInput = num(u.inputTokens);
+  const cacheReadTokens = num(u.cacheReadInputTokens);
+  const cacheWriteTokens = num(u.cacheWriteInputTokens);
+  return {
+    inputTokens:
+      rawInput != null ? rawInput + (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0) : undefined,
+    outputTokens: num(u.outputTokens),
+    totalTokens: num(u.totalTokens),
+    cacheReadTokens,
+    cacheWriteTokens,
+  };
+}
+
+/**
  * The params of a Bedrock command. Real AWS SDK commands carry them on
  * `.input`; test fixtures may pass a plain params object directly.
  */
@@ -2455,11 +2490,10 @@ function _trackBedrockResponseUnguarded(
     | Array<Record<string, unknown>>
     | undefined;
   const textBlock = content?.find((b) => b.text != null);
-  const usage = resp.usage as Record<string, number> | undefined;
   const opts = _bedrockCommandInput(requestOpts);
   const modelName = String(opts?.modelId ?? 'unknown');
-  const inputTokens = usage?.inputTokens;
-  const outputTokens = usage?.outputTokens;
+  const { inputTokens, outputTokens, totalTokens, cacheReadTokens, cacheWriteTokens } =
+    _bedrockUsage(resp.usage);
 
   let costUsd: number | null = null;
   const pricingModel = bedrockPricingModelId(modelName, modelAliases);
@@ -2469,6 +2503,8 @@ function _trackBedrockResponseUnguarded(
         modelName: pricingModel,
         inputTokens,
         outputTokens,
+        cacheReadInputTokens: cacheReadTokens ?? 0,
+        cacheCreationInputTokens: cacheWriteTokens ?? 0,
         defaultProvider: 'bedrock',
       });
     } catch {
@@ -2491,7 +2527,9 @@ function _trackBedrockResponseUnguarded(
     traceId: ctx.traceId,
     inputTokens,
     outputTokens,
-    totalTokens: usage?.totalTokens,
+    totalTokens,
+    cacheReadTokens,
+    cacheCreationTokens: cacheWriteTokens,
     totalCostUsd: costUsd,
     finishReason: String(resp.stopReason ?? ''),
     toolCalls: toolCalls.length > 0 ? toolCalls : undefined,

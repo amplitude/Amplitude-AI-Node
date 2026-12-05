@@ -8,8 +8,8 @@ export const QUIET_SESSION_WARNING_ENV = 'AMPLITUDE_AI_QUIET_SESSION_WARNING';
 let _warnedGeneratedSessionId = false;
 
 /**
- * Warn once per process that the SDK made up a session ID because none was
- * passed and no session context is active. Set
+ * Warn once per process that the SDK made up a session ID because it found
+ * none, including for a nested `agent.session()` without a `sessionId`. Set
  * `AMPLITUDE_AI_QUIET_SESSION_WARNING=1` to silence it.
  */
 export function warnGeneratedSessionId(): void {

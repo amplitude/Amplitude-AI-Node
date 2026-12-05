@@ -18,6 +18,10 @@
 ### Fixed
 - **Patched Bedrock Converse recorded model `unknown`.** `patch()` read `modelId` and `inferenceConfig` from the AWS SDK command object, but real `ConverseCommand` / `ConverseStreamCommand` instances carry them on `.input`. Every patched Converse call, streamed or not, and every patched Bedrock error recorded `[Agent] Model Name` = `unknown`, no cost, and no temperature / max tokens / top-p. They are now read from `.input`, as the InvokeModel path already did.
 - **`instrument_file` output parses.** The advanced-tier route handler wrapping dropped the handler's closing brace, and the Express / Hono wrapping never closed `session.run(...)`. Both now close the session before the handler's own brace.
+- **`instrument_file` Express / Hono output returns the handler's reply.** The wrapped handler stored the reply from `session.run(...)` but never returned it, so a Hono handler (`return c.json(...)`) sent nothing. It now ends with `return _response;`. Express ignores the return value.
+- **Patched Bedrock Converse counts cached tokens.** `patch()` / `patchBedrock()` for `ConverseCommand` and `ConverseStreamCommand` now add `cacheReadInputTokens` and `cacheWriteInputTokens` to `[Agent] Input Tokens`, send them as cache read / creation tokens, and price them, the same as the `Bedrock` wrapper.
+- **Bedrock-only models are priced when the caller doesn't name the provider.** Cost lookups that get no provider, such as the LangChain, LlamaIndex and OpenAI Agents integrations, now also try Bedrock pricing for a Bedrock model ID such as `us.amazon.nova-pro-v1:0`, `meta.llama3-70b-instruct-v1:0` or LiteLLM's `bedrock/...` form, so Nova, Llama and Mistral on Bedrock get a cost instead of none. Bedrock is tried last, so models that already priced keep their price.
+- **The generated session ID warning fires only for tracked calls.** `observe()` without a client or user ID and `trackConversation()` without a user or device ID no longer use up the one-time warning, so the first call that is tracked still gets it.
 
 ## 0.34.0
 
