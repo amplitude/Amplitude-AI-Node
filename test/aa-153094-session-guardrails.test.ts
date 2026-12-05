@@ -153,6 +153,19 @@ describe('generated session ID warning', () => {
     });
     expect(sessionWarnings()).toBe(1);
   });
+
+  it('leaves the warning for a tracked call after untracked observe() and trackConversation()', async (): Promise<void> => {
+    const mock = new MockAmplitudeAI();
+    await observe(async (): Promise<string> => 'x', { name: 'anon', amplitude: mock.amplitude })();
+    trackConversation({ amplitude: mock.amplitude, messages: [{ role: 'user', content: 'hi' }] });
+    expect(sessionWarnings()).toBe(0);
+    trackConversation({
+      amplitude: mock.amplitude,
+      userId: 'u1',
+      messages: [{ role: 'user', content: 'hi' }],
+    });
+    expect(sessionWarnings()).toBe(1);
+  });
 });
 
 describe('Session End is explicit', () => {
