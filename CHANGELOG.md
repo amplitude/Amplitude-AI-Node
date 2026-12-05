@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.35.1
+
+### Fixed
+- **`instrument_file` (advanced tier) end note passes the user.** The commented Session End line is now `agent.trackSessionEnd({ sessionId: _sessionId, userId: _userId ?? undefined })`. The module-level agent has no default user, so the 0.35.0 line, once uncommented, sent a Session End with no user or device ID, which Amplitude drops.
+
 ## 0.35.0
 
 ### Behavior change
