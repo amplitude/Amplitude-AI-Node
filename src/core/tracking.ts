@@ -819,7 +819,9 @@ export interface TrackConversationOptions {
  */
 export function trackConversation(opts: TrackConversationOptions): void {
   const providedSessionId = opts.sessionId ?? opts.conversationId;
-  if (providedSessionId == null) warnGeneratedSessionId();
+  if (providedSessionId == null && (opts.userId || opts.deviceId)) {
+    warnGeneratedSessionId();
+  }
   const effectiveSessionId = providedSessionId ?? randomUUID();
   let turnId = 1;
 
