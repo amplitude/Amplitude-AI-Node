@@ -73,7 +73,7 @@ describe('bedrockPricingModelId', () => {
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledWith(`[amplitude-ai] ${inferenceProfileArnWarning(APP_ARN)}`);
     expect(inferenceProfileArnWarning(APP_ARN)).toBe(
-      `Cost unavailable for Bedrock inference profile ARN ${APP_ARN}; set modelAliases={ [arn]: "<base model id>" } on Bedrock(...) or pass amplitudePricingModelId`,
+      `Cost unavailable for Bedrock inference profile ARN ${APP_ARN}; set modelAliases={ [arn]: "<base model id>" } on Bedrock(...) or patch(...), or pass amplitudePricingModelId to a Bedrock(...) call`,
     );
 
     const other = `${APP_ARN}-other`;

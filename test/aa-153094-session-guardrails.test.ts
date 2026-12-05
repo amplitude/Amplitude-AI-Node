@@ -88,6 +88,24 @@ describe('generated session ID warning', () => {
     expect(sessionWarnings()).toBe(1);
   });
 
+  it('treats an empty sessionIdResolver result as missing', (): void => {
+    const mock = new MockAmplitudeAI();
+    runMiddleware(
+      createAmplitudeAIMiddleware({
+        amplitudeAI: mock,
+        userIdResolver: () => 'u1',
+        sessionIdResolver: () => '',
+      }),
+    );
+    expect(sessionWarnings()).toBe(1);
+  });
+
+  it('stays quiet in session.run() without a user or device', async (): Promise<void> => {
+    const mock = new MockAmplitudeAI();
+    await mock.agent('bot').session().run(async () => 'x');
+    expect(sessionWarnings()).toBe(0);
+  });
+
   it('stays quiet in the middleware for untracked requests', (): void => {
     const mock = new MockAmplitudeAI();
     runMiddleware(createAmplitudeAIMiddleware({ amplitudeAI: mock, userIdResolver: () => null }));

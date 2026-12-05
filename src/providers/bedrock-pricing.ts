@@ -6,7 +6,7 @@
 import { getLogger } from '../utils/logger.js';
 
 export function inferenceProfileArnWarning(arn: string): string {
-  return `Cost unavailable for Bedrock inference profile ARN ${arn}; set modelAliases={ [arn]: "<base model id>" } on Bedrock(...) or pass amplitudePricingModelId`;
+  return `Cost unavailable for Bedrock inference profile ARN ${arn}; set modelAliases={ [arn]: "<base model id>" } on Bedrock(...) or patch(...), or pass amplitudePricingModelId to a Bedrock(...) call`;
 }
 
 // `arn:<partition>:bedrock:<region>:<account>:<resource type>/<resource id>`

@@ -545,15 +545,18 @@ export class Bedrock extends BaseAIProvider {
       try {
         const state = accumulator.getState();
         const modelName = String(accumulator.model ?? modelId);
+        const costModelId =
+          pricingModelId ??
+          (modelName !== modelId ? this._pricingModelId(modelName, null) : null);
         let costUsd: number | null = null;
         if (
-          pricingModelId != null &&
+          costModelId != null &&
           state.inputTokens != null &&
           state.outputTokens != null
         ) {
           try {
             costUsd = calculateCost({
-              modelName: pricingModelId,
+              modelName: costModelId,
               inputTokens: state.inputTokens,
               outputTokens: state.outputTokens,
               cacheReadInputTokens: state.cacheReadTokens ?? 0,

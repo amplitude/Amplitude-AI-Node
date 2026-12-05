@@ -343,7 +343,7 @@ export class Session {
    * after the handler returns.
    */
   async run<T>(fn: (session: Session) => T | Promise<T>): Promise<T> {
-    if (this._generatedSessionId) warnGeneratedSessionId();
+    this._warnIfGeneratedSessionId();
     if (this.traceId == null) this.traceId = randomUUID();
     const ctx = this._buildSessionContext();
     this._contexts.add(ctx);
@@ -370,7 +370,7 @@ export class Session {
     if (this.autoFlush) {
       _warnRunSyncAutoFlush();
     }
-    if (this._generatedSessionId) warnGeneratedSessionId();
+    this._warnIfGeneratedSessionId();
     if (this.traceId == null) this.traceId = randomUUID();
     const ctx = this._buildSessionContext();
     this._contexts.add(ctx);
@@ -527,6 +527,12 @@ export class Session {
     } finally {
       if (timer != null) clearTimeout(timer);
     }
+  }
+
+  private _warnIfGeneratedSessionId(): void {
+    if (!this._generatedSessionId) return;
+    const identity = this.userId ?? this.deviceId ?? this._agent._defaults.userId;
+    if (identity != null) warnGeneratedSessionId();
   }
 
   private _inject<T extends Record<string, unknown>>(kwargs: T): T {

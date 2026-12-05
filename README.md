@@ -1093,7 +1093,7 @@ const bedrock = new Bedrock({
 // or per call: bedrock.converse({ modelId: profileArn, messages, amplitudePricingModelId: 'anthropic.claude-sonnet-4-20250514-v1:0' })
 ```
 
-The alias is used only for the cost lookup: `[Agent] Model Name` keeps the `modelId` you sent. `wrap(client, ai, { modelAliases })` takes the same map.
+The alias is used only for the cost lookup: `[Agent] Model Name` keeps the `modelId` you sent. `wrap(client, ai, { modelAliases })` and `patch({ amplitudeAI: ai, modelAliases })` take the same map.
 
 **OpenAI example:**
 

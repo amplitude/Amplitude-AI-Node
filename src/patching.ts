@@ -23,6 +23,8 @@ import {
   extractBedrockInvokeModelResponse,
 } from './providers/bedrock.js';
 import { bedrockPricingModelId } from './providers/bedrock-pricing.js';
+
+type BedrockModelAliases = Readonly<Record<string, string>>;
 import { _GeminiModule, GEMINI_AVAILABLE } from './providers/gemini.js';
 import { _MistralModule, MISTRAL_AVAILABLE } from './providers/mistral.js';
 import { _OpenAIModule, OPENAI_AVAILABLE } from './providers/openai.js';
@@ -569,8 +571,11 @@ export function patchMistral(options: {
 export function patchBedrock(options: {
   amplitudeAI: AmplitudeAI;
   module?: unknown;
+  /** See `BedrockOptions.modelAliases`. */
+  modelAliases?: BedrockModelAliases | null;
 }): void {
   const { amplitudeAI } = options;
+  const modelAliases = options.modelAliases ? { ...options.modelAliases } : null;
   const mod =
     (options.module as Record<string, unknown> | null) ?? _BedrockModule;
 
@@ -622,6 +627,7 @@ export function patchBedrock(options: {
                     stream as AsyncIterable<unknown>,
                     startTime,
                     args[0],
+                    modelAliases,
                   ),
                 };
               }
@@ -631,9 +637,10 @@ export function patchBedrock(options: {
                 response,
                 startTime,
                 args[0],
+                modelAliases,
               );
             } else {
-              _trackBedrockResponse(tracker, response, startTime, args[0]);
+              _trackBedrockResponse(tracker, response, startTime, args[0], modelAliases);
             }
             return response;
           })
@@ -693,11 +700,21 @@ export function patch(options: {
    * warnings per application.
    */
   appKey?: string | null;
+  /**
+   * Bedrock only: maps a `modelId` the SDK cannot price, such as an
+   * application inference profile ARN, to its base model ID for the cost
+   * lookup. See `BedrockOptions.modelAliases`.
+   */
+  modelAliases?: BedrockModelAliases | null;
 }): string[] {
   const patched: string[] = [];
   const mods = options.modules ?? {};
   const providers: Array<{
-    fn: (opts: { amplitudeAI: AmplitudeAI; module?: unknown }) => void;
+    fn: (opts: {
+      amplitudeAI: AmplitudeAI;
+      module?: unknown;
+      modelAliases?: BedrockModelAliases | null;
+    }) => void;
     available: boolean;
     name: string;
     moduleKey: string;
@@ -742,7 +759,11 @@ export function patch(options: {
   for (const { fn, available, name, moduleKey } of providers) {
     if (!available) continue;
     try {
-      fn({ amplitudeAI: options.amplitudeAI, module: mods[moduleKey] });
+      fn({
+        amplitudeAI: options.amplitudeAI,
+        module: mods[moduleKey],
+        modelAliases: options.modelAliases,
+      });
       if (_patchedProviders.has(name)) {
         patched.push(name);
       }
@@ -1569,6 +1590,7 @@ async function* _wrapPatchedBedrockStream(
   stream: AsyncIterable<unknown>,
   startTime: number,
   requestOpts: unknown,
+  modelAliases?: BedrockModelAliases | null,
 ): AsyncGenerator<unknown> {
   const ctx = getActiveContext();
   if (ctx == null) {
@@ -1651,7 +1673,7 @@ async function* _wrapPatchedBedrockStream(
         const latencyMs = performance.now() - startTime;
 
         let costUsd: number | null = null;
-        const pricingModel = bedrockPricingModelId(model);
+        const pricingModel = bedrockPricingModelId(model, modelAliases);
         if (pricingModel != null && inputTokens != null && outputTokens != null) {
           try {
             costUsd = calculateCost({
@@ -2418,6 +2440,7 @@ function _trackBedrockResponseUnguarded(
   response: unknown,
   startTime: number,
   requestOpts: unknown,
+  modelAliases?: BedrockModelAliases | null,
 ): void {
   if (response == null || typeof response !== 'object') return;
 
@@ -2439,7 +2462,7 @@ function _trackBedrockResponseUnguarded(
   const outputTokens = usage?.outputTokens;
 
   let costUsd: number | null = null;
-  const pricingModel = bedrockPricingModelId(modelName);
+  const pricingModel = bedrockPricingModelId(modelName, modelAliases);
   if (pricingModel != null && inputTokens != null && outputTokens != null) {
     try {
       costUsd = calculateCost({
@@ -2516,6 +2539,7 @@ function _trackBedrockInvokeModelResponseUnguarded(
   response: unknown,
   startTime: number,
   requestOpts: unknown,
+  modelAliases?: BedrockModelAliases | null,
 ): void {
   if (response == null || typeof response !== 'object') return;
 
@@ -2536,7 +2560,7 @@ function _trackBedrockInvokeModelResponseUnguarded(
   );
 
   let costUsd: number | null = null;
-  const pricingModel = bedrockPricingModelId(modelName);
+  const pricingModel = bedrockPricingModelId(modelName, modelAliases);
   if (pricingModel != null && extracted.inputTokens != null && extracted.outputTokens != null) {
     try {
       costUsd = calculateCost({
