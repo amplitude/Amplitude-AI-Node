@@ -380,6 +380,31 @@ describe('patching event depth', () => {
     expect(call.totalCostUsd).toBeNull();
   });
 
+  it('Bedrock patch prices an application profile ARN through modelAliases', async (): Promise<void> => {
+    const arn = 'arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/patch1';
+    class ConverseCommand {
+      input = { modelId: arn, messages: [{ role: 'user', content: [{ text: 'hi' }] }] };
+    }
+    mockBedrockSend.mockResolvedValueOnce({
+      output: { message: { content: [{ text: 'ok' }] } },
+      usage: { inputTokens: 1000, outputTokens: 1000, totalTokens: 2000 },
+      stopReason: 'end_turn',
+    });
+
+    patchBedrock({
+      amplitudeAI: ai as never,
+      modelAliases: { [arn]: 'anthropic.claude-3-haiku-20240307-v1:0' },
+    });
+    const client = new (FakeBedrockClient as unknown as new () => {
+      send: (command: unknown) => Promise<unknown>;
+    })();
+    await client.send(new ConverseCommand());
+
+    const call = ai.trackAiMessage.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(call.model).toBe(arn);
+    expect(call.totalCostUsd).toBeGreaterThan(0);
+  });
+
   it('Bedrock streaming: accumulates tool calls from contentBlockStart/Delta', async (): Promise<void> => {
     class ConverseStreamCommand {}
     async function* streamEvents(): AsyncGenerator<Record<string, unknown>> {

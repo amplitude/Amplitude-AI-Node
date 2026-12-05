@@ -120,7 +120,7 @@ describe('Session auto-flush', () => {
     const mock = new MockAmplitudeAI();
     const agent = mock.agent('bot', { userId: 'u1' });
     const flushSpy = vi.spyOn(agent, 'flush');
-    const session = agent.session({ sessionId: 's1', autoFlush: true });
+    const session = agent.session({ trackSessionEnd: true, sessionId: 's1', autoFlush: true });
 
     await expect(
       session.run(async () => {

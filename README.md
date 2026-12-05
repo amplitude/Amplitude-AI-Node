@@ -33,7 +33,7 @@ app.post('/chat', async (req, res) => {
   res.json({ response: result });
 });
 // Events: [Agent] User Message, [Agent] AI Response (with model, tokens, cost, latency),
-//         [Agent] Session End — all tied to userId and sessionId
+//         all tied to userId and sessionId
 ```
 
 ## How to Get Started
@@ -152,7 +152,7 @@ Install provider SDKs based on what you use (for example: `openai`, `@anthropic-
 2. **Get your API key:** In Amplitude, go to **Settings > Projects** and copy the API key.
 3. **Instrument:** Run `npx -y -p @amplitude/ai amplitude-ai` and paste the printed prompt into your AI coding agent. Or follow the [manual setup](#manual-setup) steps — the goal is the same: agents + sessions + provider wrappers.
 4. **Set your API key** in the generated `.env` file and replace the placeholder `userId`/`sessionId`.
-5. **Run your app.** You should see `[Agent] User Message`, `[Agent] AI Response`, and `[Agent] Session End` within 30 seconds.
+5. **Run your app.** You should see `[Agent] User Message` and `[Agent] AI Response` within 30 seconds. `[Agent] Session End` appears only where your code calls `trackSessionEnd()`.
 
 To verify locally before checking Amplitude, add `debug: true`:
 
@@ -510,11 +510,11 @@ You can have **multiple agent sessions inside one analytics session**. For examp
 - Voice agent → call ID
 - Background / autonomous agent → run or job ID
 
-You're not inventing a new identifier — use the thread, ticket, call, or run ID your app already has. Quickstart examples that omit `sessionId` (UUID auto-generation) are for demos only; production apps should pass your real job ID.
+You're not inventing a new identifier — use the thread, ticket, call, or run ID your app already has. Quickstart examples that omit `sessionId` (UUID auto-generation) are for demos only; production apps should pass your real job ID. When the SDK generates a session ID it logs a one-time warning, because each call then becomes its own session; set `AMPLITUDE_AI_QUIET_SESSION_WARNING=1` to silence it.
 
 ##### When does an agent session end?
 
-**Close explicitly when the job is done (recommended).** Call `trackSessionEnd()` or let `session.run()` complete when the unit of work is finished (ticket resolved, call ended, run completed). `[Agent] Session End` is optional. Sending it is the explicit close. If it never arrives, the server closes the session after 30 idle minutes by default, and after 24 hours from the session start when no per-session override is set. Enrichment runs once after the first close. The Session Record typically arrives 15–20 minutes after the ingestion batch processes that close, and can take longer during a backlog.
+**`[Agent] Session End` is an explicit app event.** `session.run()` does not send it. Call `agent.trackSessionEnd({ sessionId })` only where your app defines the end (ticket resolved, call ended, user closes the chat). It is optional. Sending it is the explicit close. If it never arrives, the server closes the session after 30 idle minutes by default, and after 24 hours from the session start when no per-session override is set. Enrichment runs once after the first close. The Session Record typically arrives 15–20 minutes after the ingestion batch processes that close, and can take longer during a backlog.
 
 Closing does not block later events with the same `sessionId` — it is a completion marker, not a hard lock. If the user continues the **same job** (same thread or ticket), reusing the same `sessionId` is fine.
 
@@ -522,10 +522,10 @@ Closing does not block later events with the same `sessionId` — it is a comple
 
 **New goal → new session.** When the user starts a **different job**, use a **new `sessionId`**.
 
-Async context manager using `AsyncLocalStorage`. Use `session.run()` to execute a callback within session context; session end is tracked automatically on exit:
+Async context manager using `AsyncLocalStorage`. Use `session.run()` to execute a callback within session context. It sends no `[Agent] Session End` on exit unless you pass `trackSessionEnd: true` (a one-shot job) or called `setEnrichments()`:
 
 ```typescript
-const session = agent.session({ userId: 'user-123' });
+const session = agent.session({ userId: 'user-123', sessionId: conversationId });
 await session.run(async (s) => {
   s.trackUserMessage('Hello');
   s.trackAiMessage(response.content, 'gpt-4', 'openai', latencyMs);
@@ -1082,7 +1082,18 @@ Provider wrappers use injected `TrackFn` callbacks instead of class hierarchy ca
 
 **Provider wrappers + delegation:** Inside `session.runAs()`, provider wrappers suppress auto `[Agent] User Message` emission so that internal `role: "user"` prompts in delegation calls don't create spurious user turns.
 
-Bedrock model IDs like `us.anthropic.claude-3-5-sonnet` are automatically normalized for price lookup (e.g., to `claude-3-5-sonnet`).
+Bedrock model IDs like `us.anthropic.claude-3-5-sonnet` are automatically normalized for price lookup (e.g., to `claude-3-5-sonnet`). Foundation-model and system inference profile ARNs are priced by the model ID they contain. An application inference profile ARN (`arn:aws:bedrock:<region>:<account>:application-inference-profile/<id>`) does not name its model, so map it to the base model ID for pricing; without an alias the SDK warns once per ARN and omits cost:
+
+```typescript
+const bedrock = new Bedrock({
+  amplitude: ai,
+  client,
+  modelAliases: { [profileArn]: 'anthropic.claude-sonnet-4-20250514-v1:0' },
+});
+// or per call: bedrock.converse({ modelId: profileArn, messages, amplitudePricingModelId: 'anthropic.claude-sonnet-4-20250514-v1:0' })
+```
+
+The alias is used only for the cost lookup: `[Agent] Model Name` keeps the `modelId` you sent. `wrap(client, ai, { modelAliases })` and `patch({ amplitudeAI: ai, modelAliases })` take the same map.
 
 **OpenAI example:**
 
@@ -1392,7 +1403,7 @@ Each `[Agent] Score` event includes:
 
 ### Session Enrichments
 
-Attach structured metadata to sessions for analytics. Enrichments are included when the session auto-ends:
+Attach structured metadata to sessions for analytics. After `session.setEnrichments(...)`, `session.run()` sends `[Agent] Session End` carrying them when it exits:
 
 ```typescript
 import {
@@ -1937,7 +1948,7 @@ See `examples/anthropic-managed-agents-example.ts` and the coding agent guide (`
 
 Track tool calls with execution latency and AI messages from Claude Agent SDK.
 
-**Essential fields:** `agentId` (on `ai.agent()`) identifies which AI feature produced the events — it maps to the LLM Usage Application Registry. `userId` + `sessionId` (on `agent.session()`) tie all events into a single user conversation, powering funnels, retention, and conversation views. The session automatically emits `[Agent] Session End` when it closes.
+**Essential fields:** `agentId` (on `ai.agent()`) identifies which AI feature produced the events — it maps to the LLM Usage Application Registry. `userId` + `sessionId` (on `agent.session()`) tie all events into a single user conversation, powering funnels, retention, and conversation views. `[Agent] Session End` is sent only when the app calls `trackSessionEnd()`; otherwise the idle timeout closes the session.
 
 ```typescript
 import { AmplitudeAI } from '@amplitude/ai';
@@ -2013,7 +2024,7 @@ Your Application
 | Approach | When to use | What you get |
 |---|---|---|
 | **Full control** (recommended) | Any project, new or existing | `BoundAgent` + `session.run()` + provider wrappers — all event types, per-user funnels, cohorts, retention, quality scoring, enrichments |
-| **Express/Fastify middleware** | Web app, auto-session per request | Same as full control with automatic session lifecycle via `createAmplitudeAIMiddleware` |
+| **Express/Fastify middleware** | Web app, auto-session per request | Same as full control with a session context per request via `createAmplitudeAIMiddleware` |
 | **Swap import** | Existing codebase, incremental adoption | `new OpenAI({ amplitude: ai })` — auto-tracking per call, add sessions when ready |
 | **Wrap** | You've already created a client | `wrap(client, ai)` — instruments an existing client instance |
 | **Managed / hosted agents** | Anthropic Managed Agents, OpenAI Assistants, agent-as-a-service | Manual `trackUserMessage` + `trackAiMessage` + `trackToolCall` with tokens/cost from the API response, or `ManagedAgentTracker` adapter |
@@ -2109,7 +2120,8 @@ await session.run(async (s) => {
     source: 'ai',
   });
 });
-// Session auto-ends here with all enrichments
+// No Session End here: later turns reuse conversationId, and the idle timeout
+// (or agent.trackSessionEnd({ sessionId: conversationId })) closes the session.
 ```
 
 ### Pattern C: Multi-Agent Orchestration
@@ -2161,7 +2173,7 @@ await session.run(async (s) => {
 //   [Agent] AI Response       → agentId='researcher',  parentAgentId='orchestrator'
 //   [Agent] AI Response       → agentId='writer',      parentAgentId='orchestrator'
 //   [Agent] AI Response       → agentId='orchestrator'
-//   [Agent] Session End       → agentId='orchestrator'  (one session end, not per-child)
+//   No [Agent] Session End: the app sends one where the conversation ends, or the idle timeout closes it
 ```
 
 **How `runAs` works:**
@@ -2423,7 +2435,6 @@ amplitude.track('Checkout Completed', { orderId, ...contextProperties() });
 Express-compatible middleware for automatic session tracking:
 
 ```typescript
-import { randomUUID } from 'node:crypto';
 import { AmplitudeAI, createAmplitudeAIMiddleware } from '@amplitude/ai';
 import express from 'express';
 
@@ -2436,15 +2447,16 @@ app.use(
     // The authenticated user from your auth middleware. Don't read it from a
     // request header: any caller could then send events as any user.
     userIdResolver: (req) => (req as { user?: { id?: string } }).user?.id ?? null,
+    // The conversation ID your app already has, the same on every turn.
     sessionIdResolver: (req) =>
-      (req as { headers: { 'x-session-id'?: string } }).headers[
-        'x-session-id'
-      ] ?? randomUUID(),
+      (req as { headers: { 'x-conversation-id'?: string } }).headers[
+        'x-conversation-id'
+      ] ?? null,
     agentId: 'api-server',
     env: process.env.NODE_ENV ?? 'development',
     // Optional session-context fields. Each accepts a static value or a
     // (req) => value resolver, and propagates into every event tracked
-    // within the request — including the auto-emitted `[Agent] Session End`.
+    // within the request.
     agentVersion: '2.1.0',
     customerOrgId: (req) =>
       (req as { headers: { 'x-org-id'?: string } }).headers['x-org-id'] ?? null,
@@ -2458,7 +2470,7 @@ app.post('/chat', async (req, res) => {
 });
 ```
 
-`createAmplitudeAIMiddleware` propagates `agentVersion`, `customerOrgId`, `context`, and `groups` (in addition to `userId`, `sessionId`, `traceId`, `agentId`, `env`) into the per-request session context and the `[Agent] Session End` event. `customerOrgId`, `context`, and `groups` accept either a static value or a `(req) => value` resolver.
+`createAmplitudeAIMiddleware` propagates `agentVersion`, `customerOrgId`, `context`, and `groups` (in addition to `userId`, `sessionId`, `traceId`, `agentId`, `env`) into the per-request session context. The middleware sends no `[Agent] Session End` by default; pass `trackSessionEvents: true` only when each request is a whole session. `customerOrgId`, `context`, and `groups` accept either a static value or a `(req) => value` resolver.
 
 Pass `acceptContext: true` when other agent services call this one. The middleware then reads the inbound `x-amplitude-*` headers with the same trust rules as `session({ context })`: a signed context that verifies joins the caller's session (over `sessionIdResolver`), parent agent and trace; anything else is recorded as peer properties. It never adopts unsigned headers. Off by default, which keeps today's trace-only behavior.
 

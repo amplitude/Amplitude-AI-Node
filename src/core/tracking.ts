@@ -9,6 +9,7 @@ import type {
 } from '../types.js';
 import { getLogger } from '../utils/logger.js';
 import { inferModelTier } from '../utils/model-tiers.js';
+import { warnGeneratedSessionId } from '../utils/session-warning.js';
 import {
   EVENT_AI_RESPONSE,
   EVENT_EMBEDDING,
@@ -817,8 +818,9 @@ export interface TrackConversationOptions {
  * than dropped silently.
  */
 export function trackConversation(opts: TrackConversationOptions): void {
-  const effectiveSessionId =
-    opts.sessionId ?? opts.conversationId ?? randomUUID();
+  const providedSessionId = opts.sessionId ?? opts.conversationId;
+  if (providedSessionId == null) warnGeneratedSessionId();
+  const effectiveSessionId = providedSessionId ?? randomUUID();
   let turnId = 1;
 
   for (const message of opts.messages) {

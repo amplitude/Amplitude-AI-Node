@@ -13,6 +13,7 @@ import { calculateCost } from '../utils/costs.js';
 import { tryRequire } from '../utils/resolve-module.js';
 import { StreamingAccumulator } from '../utils/streaming.js';
 import { applySessionContext, BaseAIProvider, contextFields } from './base.js';
+import { bedrockPricingModelId } from './bedrock-pricing.js';
 import {
   safeErrorMessage,
   safeTrack,
@@ -25,17 +26,47 @@ const _BedrockModule: Record<string, unknown> | null = _resolved;
 
 export { _BedrockModule };
 
+export {
+  _resetBedrockArnWarnings,
+  bedrockPricingModelId,
+  inferenceProfileArnWarning,
+} from './bedrock-pricing.js';
+
 export interface BedrockOptions {
   amplitude: AmplitudeOrAI;
   client: unknown;
   privacyConfig?: PrivacyConfig | null;
   /** Pass the `@aws-sdk/client-bedrock-runtime` module directly to bypass `tryRequire` (required in bundler environments). */
   bedrockModule?: unknown;
+  /**
+   * Maps a `modelId` the SDK cannot price, such as an application inference
+   * profile ARN, to the base model ID to price it as
+   * (`{ 'arn:aws:bedrock:...:application-inference-profile/abc': 'anthropic.claude-sonnet-4-20250514-v1:0' }`).
+   * Used only for the cost lookup; `[Agent] Model Name` keeps the `modelId`
+   * you sent. A per-call `amplitudePricingModelId` wins over the alias.
+   */
+  modelAliases?: Readonly<Record<string, string>> | null;
+}
+
+/**
+ * Splits the SDK-only `amplitudePricingModelId` off the request so it is
+ * never sent to Bedrock.
+ */
+function _splitParams(params: Record<string, unknown>): {
+  awsParams: Record<string, unknown>;
+  pricingOverride: unknown;
+} {
+  if (!Object.hasOwn(params, 'amplitudePricingModelId')) {
+    return { awsParams: params, pricingOverride: undefined };
+  }
+  const { amplitudePricingModelId, ...awsParams } = params;
+  return { awsParams, pricingOverride: amplitudePricingModelId };
 }
 
 export class Bedrock extends BaseAIProvider {
   private _client: unknown;
   private _bedrockMod: Record<string, unknown> | null;
+  private _modelAliases: Readonly<Record<string, string>>;
 
   constructor(options: BedrockOptions) {
     super({
@@ -47,13 +78,20 @@ export class Bedrock extends BaseAIProvider {
     this._bedrockMod =
       (options.bedrockModule as Record<string, unknown> | null) ??
       _BedrockModule;
+    this._modelAliases = { ...(options.modelAliases ?? {}) };
   }
 
-  async converse(params: Record<string, unknown>): Promise<unknown> {
+  private _pricingModelId(modelId: string, override: unknown): string | null {
+    return bedrockPricingModelId(modelId, this._modelAliases, override);
+  }
+
+  async converse(request: Record<string, unknown>): Promise<unknown> {
+    const { awsParams: params, pricingOverride } = _splitParams(request);
     const client = this._client as {
       send: (command: unknown) => Promise<unknown>;
     };
     const modelId = String(params.modelId ?? 'unknown');
+    const pricingModelId = this._pricingModelId(modelId, pricingOverride);
 
     if (this._bedrockMod == null) {
       throw new Error(
@@ -75,10 +113,14 @@ export class Bedrock extends BaseAIProvider {
 
         const extracted = extractBedrockResponse(response);
         let costUsd: number | null = null;
-        if (extracted.inputTokens != null && extracted.outputTokens != null) {
+        if (
+          pricingModelId != null &&
+          extracted.inputTokens != null &&
+          extracted.outputTokens != null
+        ) {
           try {
             costUsd = calculateCost({
-              modelName: modelId,
+              modelName: pricingModelId,
               inputTokens: extracted.inputTokens,
               outputTokens: extracted.outputTokens,
               cacheReadInputTokens: extracted.cacheReadTokens ?? 0,
@@ -131,8 +173,10 @@ export class Bedrock extends BaseAIProvider {
     }
   }
 
-  async converseStream(params: Record<string, unknown>): Promise<unknown> {
+  async converseStream(request: Record<string, unknown>): Promise<unknown> {
+    const { awsParams: params, pricingOverride } = _splitParams(request);
     const modelId = String(params.modelId ?? 'unknown');
+    const pricingModelId = this._pricingModelId(modelId, pricingOverride);
     const ctx = applySessionContext();
     const startTime = performance.now();
     try {
@@ -161,7 +205,7 @@ export class Bedrock extends BaseAIProvider {
 
       return {
         ...response,
-        stream: this._wrapConverseStream(modelId, params, stream, ctx),
+        stream: this._wrapConverseStream(modelId, pricingModelId, params, stream, ctx),
       };
     } catch (error) {
       this._track({
@@ -178,11 +222,13 @@ export class Bedrock extends BaseAIProvider {
     }
   }
 
-  async invokeModel(params: Record<string, unknown>): Promise<unknown> {
+  async invokeModel(request: Record<string, unknown>): Promise<unknown> {
+    const { awsParams: params, pricingOverride } = _splitParams(request);
     const client = this._client as {
       send: (command: unknown) => Promise<unknown>;
     };
     const modelId = String(params.modelId ?? 'unknown');
+    const pricingModelId = this._pricingModelId(modelId, pricingOverride);
 
     if (this._bedrockMod == null) {
       throw new Error(
@@ -219,10 +265,14 @@ export class Bedrock extends BaseAIProvider {
         );
 
         let costUsd: number | null = null;
-        if (extracted.inputTokens != null && extracted.outputTokens != null) {
+        if (
+          pricingModelId != null &&
+          extracted.inputTokens != null &&
+          extracted.outputTokens != null
+        ) {
           try {
             costUsd = calculateCost({
-              modelName: modelId,
+              modelName: pricingModelId,
               inputTokens: extracted.inputTokens,
               outputTokens: extracted.outputTokens,
               defaultProvider: 'bedrock',
@@ -271,9 +321,11 @@ export class Bedrock extends BaseAIProvider {
   }
 
   async invokeModelWithResponseStream(
-    params: Record<string, unknown>,
+    request: Record<string, unknown>,
   ): Promise<unknown> {
+    const { awsParams: params, pricingOverride } = _splitParams(request);
     const modelId = String(params.modelId ?? 'unknown');
+    const pricingModelId = this._pricingModelId(modelId, pricingOverride);
     const ctx = applySessionContext();
     const startTime = performance.now();
     try {
@@ -305,7 +357,7 @@ export class Bedrock extends BaseAIProvider {
 
       return {
         ...response,
-        body: this._wrapInvokeModelStream(modelId, params, stream, ctx),
+        body: this._wrapInvokeModelStream(modelId, pricingModelId, params, stream, ctx),
       };
     } catch (error) {
       this._track({
@@ -328,6 +380,7 @@ export class Bedrock extends BaseAIProvider {
 
   private async *_wrapInvokeModelStream(
     modelId: string,
+    pricingModelId: string | null,
     params: Record<string, unknown>,
     stream: AsyncIterable<unknown>,
     ctx: ReturnType<typeof applySessionContext>,
@@ -372,10 +425,14 @@ export class Bedrock extends BaseAIProvider {
         const state = accumulator.getState();
         const modelName = String(accumulator.model ?? modelId);
         let costUsd: number | null = null;
-        if (state.inputTokens != null && state.outputTokens != null) {
+        if (
+          pricingModelId != null &&
+          state.inputTokens != null &&
+          state.outputTokens != null
+        ) {
           try {
             costUsd = calculateCost({
-              modelName,
+              modelName: pricingModelId,
               inputTokens: state.inputTokens,
               outputTokens: state.outputTokens,
               defaultProvider: 'bedrock',
@@ -410,6 +467,7 @@ export class Bedrock extends BaseAIProvider {
 
   private async *_wrapConverseStream(
     modelId: string,
+    pricingModelId: string | null,
     params: Record<string, unknown>,
     stream: AsyncIterable<unknown>,
     ctx: ReturnType<typeof applySessionContext>,
@@ -487,11 +545,18 @@ export class Bedrock extends BaseAIProvider {
       try {
         const state = accumulator.getState();
         const modelName = String(accumulator.model ?? modelId);
+        const costModelId =
+          pricingModelId ??
+          (modelName !== modelId ? this._pricingModelId(modelName, null) : null);
         let costUsd: number | null = null;
-        if (state.inputTokens != null && state.outputTokens != null) {
+        if (
+          costModelId != null &&
+          state.inputTokens != null &&
+          state.outputTokens != null
+        ) {
           try {
             costUsd = calculateCost({
-              modelName,
+              modelName: costModelId,
               inputTokens: state.inputTokens,
               outputTokens: state.outputTokens,
               cacheReadInputTokens: state.cacheReadTokens ?? 0,

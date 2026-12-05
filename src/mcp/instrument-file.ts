@@ -43,6 +43,11 @@ function escapeRegExp(value: string): string {
 }
 
 export const MAX_INSTRUMENT_SOURCE_CHARS = 1_000_000;
+
+export const SESSION_ID_TODO =
+  'TODO(required): your conversation/thread/ticket ID, same on every turn';
+export const SESSION_END_NOTE =
+  'Only where your app defines the end (user closes the chat, ticket resolved). Otherwise omit it; the idle timeout closes the session.';
 const MAX_IMPORT_CLAUSE_CHARS = 4096;
 
 function isIdentChar(ch: string | undefined): boolean {
@@ -179,6 +184,36 @@ function importsFlagClient(source: string): boolean {
   );
 }
 
+/** Index of the `}` that closes the block opened at `openIdx`, or -1 when unbalanced. */
+function matchingBrace(source: string, openIdx: number): number {
+  let depth = 0;
+  for (let i = openIdx; i < source.length; i++) {
+    if (source[i] === '{') depth++;
+    else if (source[i] === '}' && --depth === 0) return i;
+  }
+  return -1;
+}
+
+/**
+ * Puts `agentLine` above the first handler matching `headRe` (whose match ends
+ * at the body's `{`), opens the session after the head and closes it before
+ * the body's closing brace.
+ */
+function wrapHandlerBody(
+  source: string,
+  headRe: RegExp,
+  agentLine: string,
+  open: string,
+  close: string,
+): string {
+  const match = headRe.exec(source);
+  if (!match) return source;
+  const bodyStart = match.index + match[0].length;
+  const bodyEnd = matchingBrace(source, bodyStart - 1);
+  if (bodyEnd < 0) return source;
+  return `${source.slice(0, match.index)}${agentLine}\n\n${match[0]}${open}${source.slice(bodyStart, bodyEnd)}${close}${source.slice(bodyEnd)}`;
+}
+
 function addSessionWrapping(
   source: string,
   agentId: string,
@@ -207,32 +242,25 @@ function addSessionWrapping(
   }
 
   const agentLine = `const agent = ai.agent(${quote(agentId)});`;
+  const sessionEndNote = (indent: string): string =>
+    `${indent}// ${SESSION_END_NOTE}\n${indent}// agent.trackSessionEnd({ sessionId: _sessionId });\n`;
 
-  // Wrap route handler body inside session.run(), with flush after session completes
+  // Define the agent at module level and wrap the handler body in session.run().
   if (ROUTE_HANDLER_RE.test(result)) {
-    const handlerMatch = result.match(ROUTE_HANDLER_HEAD_RE);
-    result = result.replace(
+    result = wrapHandlerBody(
+      result,
       ROUTE_HANDLER_HEAD_RE,
-      (head: string) => `${head}\n  ${agentLine}\n  ${experimentsTodo}// TODO(required): Replace with the authenticated user from your auth, never a request body or header field.\n  const _userId: string | null = null;\n  // Called by another agent? Pass its context instead of reading IDs from the request:\n  // agent.session({ userId: _userId, context: extractContext(req.headers) })\n  const _response = await agent.session({ userId: _userId }).run(async (s) => {`,
+      agentLine,
+      `\n  ${experimentsTodo}// TODO(required): Replace with the authenticated user from your auth, never a request body or header field.\n  const _userId: string | null = null;\n  // ${SESSION_ID_TODO}\n  const _sessionId: string | null = null;\n  // Called by another agent? Pass its context instead of reading IDs from the request:\n  // agent.session({ sessionId: _sessionId, userId: _userId, context: extractContext(req.headers) })\n  const _response = await agent.session({ sessionId: _sessionId, userId: _userId }).run(async (s) => {`,
+      `  });\n${sessionEndNote('  ')}  await ai.flush();\n  return _response;\n`,
     );
-    if (handlerMatch?.index != null) {
-      const openBraceIdx = result.indexOf('{', handlerMatch.index);
-      if (openBraceIdx >= 0) {
-        let depth = 1;
-        let i = openBraceIdx + 1;
-        while (i < result.length && depth > 0) {
-          if (result[i] === '{') depth++;
-          else if (result[i] === '}') depth--;
-          i++;
-        }
-        const closingBraceIdx = i - 1;
-        result = `${result.slice(0, closingBraceIdx)}  });\n  await ai.flush();\n  return _response;\n${result.slice(closingBraceIdx)}`;
-      }
-    }
   } else if (EXPRESS_HANDLER_RE.test(result) || HONO_HANDLER_RE.test(result)) {
-    result = result.replace(
+    result = wrapHandlerBody(
+      result,
       EXPRESS_HANDLER_HEAD_RE,
-      (head: string) => `${head}\n    // TODO(required): Replace with the real user ID from your auth/request context.\n    // Without a real userId, per-user funnels, retention, and cohorts won't work.\n    const _userId = 'anonymous'; // e.g. req.user.id, req.auth.sub, req.session.userId\n    ${agentLine}\n    ${experimentsTodo.replace(/\n {2}/g, '\n    ')}const _response = await agent.session({ userId: _userId }).run(async (s) => {`,
+      agentLine,
+      `\n    // TODO(required): Replace with the real user ID from your auth/request context.\n    // Without a real userId, per-user funnels, retention, and cohorts won't work.\n    const _userId = 'anonymous'; // e.g. req.user.id, req.auth.sub, req.session.userId\n    // ${SESSION_ID_TODO}\n    const _sessionId: string | null = null; // e.g. req.body.conversationId, req.params.threadId\n    ${experimentsTodo.replace(/\n {2}/g, '\n    ')}const _response = await agent.session({ sessionId: _sessionId, userId: _userId }).run(async (s) => {`,
+      `    });\n${sessionEndNote('    ')}`,
     );
   }
 

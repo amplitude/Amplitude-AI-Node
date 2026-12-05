@@ -18,7 +18,7 @@
  * const thread = new Codex().startThread(threadOptions);
  * const tracker = new CodexSDKTracker({ model: threadOptions.model });
  *
- * const session = ai.agent('codex', { userId: 'u1' }).session({ trackSessionEnd: false });
+ * const session = ai.agent('codex', { userId: 'u1' }).session();
  * const input = 'Fix the failing test';
  * const { events } = await thread.runStreamed(input);
  * for await (const event of tracker.track(session, events, input)) {

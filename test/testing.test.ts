@@ -124,7 +124,7 @@ describe('MockAmplitudeAI', () => {
     it('succeeds when session end event exists', async (): Promise<void> => {
       const mock = new MockAmplitudeAI();
       const agent = mock.agent('bot', { userId: 'u1' });
-      const session = agent.session({ sessionId: 'closed-sess' });
+      const session = agent.session({ trackSessionEnd: true, sessionId: 'closed-sess' });
 
       await session.run(async (s) => {
         s.trackUserMessage('Hello');

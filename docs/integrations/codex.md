@@ -25,7 +25,7 @@ const threadOptions = { model: 'gpt-5.5' };
 const thread = new Codex().startThread(threadOptions);
 const tracker = new CodexSDKTracker({ model: threadOptions.model });
 
-const session = ai.agent('release-bot', { userId }).session({ trackSessionEnd: false });
+const session = ai.agent('release-bot', { userId }).session();
 const input = 'Fix the failing test';
 const { events } = await thread.runStreamed(input);
 for await (const event of tracker.track(session, events, input)) {

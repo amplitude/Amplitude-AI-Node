@@ -46,6 +46,7 @@ Your instrumentation requirements:
   REQUIRED  [if Local LLM: yes] No provider wrapper available → use manual tracking: `trackUserMessage` + `trackAiMessage` + `trackToolCall`. Doctor will report `provider_dependency` — this is a false positive, not a bug; the instrumentation is correct. Pass `totalCostUsd: 0` on every `trackAiMessage` call — omitting it will silently fail the Phase 4 data quality cost check.
   REQUIRED  [if Frontend: yes] Client sessionId scope → verify the browser client resets `sessionId` when a new conversation starts; a sessionId persisted in localStorage across page loads will silently attach new events to an old session that predates instrumentation and will never appear in Agent Analytics
   WARNING   [if cross-region Bedrock model ID e.g. us.*, eu.*] Cross-region model ID → cost tracking will be missing; use canonical Bedrock model ID for cost (e.g. anthropic.claude-3-5-sonnet-20241022-v2:0)
+  WARNING   [if Bedrock modelId is an application inference profile ARN] Bedrock application inference profile ARN → set a pricing alias: `new Bedrock({ ..., modelAliases: { [arn]: 'anthropic.claude-...' } })` or per call `amplitudePricingModelId`; without it cost is missing
 ```
 
 Only emit requirement lines that apply to the detected environment. Carry this list through Phases 3 and 4: Phase 3 implements every REQUIRED item; Phase 4 verifies each one behaviorally.
@@ -221,7 +222,7 @@ export async function POST(req: Request) {
 ```
 
 - Pass **`sessionId`** from the request — use the thread, ticket, call, or run ID the app already tracks (not a random UUID in production).
-- Let **`session.run()`** exit (or call `trackSessionEnd()`) when the job is done. `[Agent] Session End` is optional and recommended. If it never arrives, the server closes the session after 30 idle minutes by default. Enrichment runs once after that close, and the Session Record typically arrives 15–20 minutes after the ingestion batch processes it. Set **`idleTimeoutMinutes`** if turns can be hours apart.
+- `[Agent] Session End` is an explicit app event. `session.run()` does not send it. Call `agent.trackSessionEnd({ sessionId })` only where your app defines the end (user closes the chat, ticket resolved). Otherwise omit it: the server closes the session after 30 idle minutes by default. Enrichment runs once after that close, and the Session Record typically arrives 15–20 minutes after the ingestion batch processes it. Set **`idleTimeoutMinutes`** if turns can be hours apart.
 - Full semantics: see README [What is an agent session?](#what-is-an-agent-session).
 
 > **[Frontend: yes] Client-managed sessionId — required check.** If the browser client generates its own `sessionId` (common when the app doesn't use the Amplitude browser SDK), verify it is conversation-scoped: generate a fresh `crypto.randomUUID()` when a new conversation starts, and do not persist it indefinitely across page loads. A sessionId stored in `localStorage` and never reset will silently route all new events under an old session — the server accepts and enriches them correctly, but they never appear as new sessions in Agent Analytics because the ID predates instrumentation. This is invisible at the server level: HTTP 200, events ingested, nothing in the logs. The fix must happen in the client. During verification (Step 4d-live), use an incognito window, which starts with empty storage and guarantees a fresh sessionId.
@@ -242,7 +243,7 @@ export async function POST(req: Request) {
 > ```
 > Without this, a failed LLM call produces no `[Agent] AI Response` event — the turn is invisible in Agent Analytics and latency/error-rate charts miss the failure entirely.
 
-> **Multi-turn HTTP servers:** Close the session when the unit of work finishes, not after every request. `session.run()` emits `[Agent] Session End` on exit by default, and the first close is the one enrichment uses. For a conversation that continues across requests, open each request with `trackSessionEnd: false` and call `trackSessionEnd()` once when the job is done. Keep one stable `sessionId` on every request, and define the agent at module level so `[Agent] Agent ID` stays consistent. If either drifts, turns appear as separate sessions.
+> **Multi-turn HTTP servers:** Open the session on every request with the same `sessionId`: the conversation, thread or ticket ID your app already has, never a per-request UUID. `session.run()` sends no `[Agent] Session End`, so the turns stay one session and the idle timeout closes it. Call `agent.trackSessionEnd({ sessionId })` only where your app defines the end (user closes the chat, ticket resolved); the first close is the one enrichment uses. Define the agent at module level so `[Agent] Agent ID` stays consistent. If either drifts, turns appear as separate sessions.
 >
 > **Non-serverless flush:** `session.run()` auto-flushes only in serverless environments (Vercel, Lambda, Netlify). For long-lived servers (Express, Fastify, plain Node `http`), call `await ai.flush()` after each `session.run()`. Use `try/finally` so events are flushed even when `session.run()` throws — without it, an unhandled error silently drops all queued events:
 > ```typescript
@@ -671,7 +672,7 @@ For platform integrations where installing the SDK isn't practical (e.g., Sierra
 
 **Trace grouping:** Set `[Agent] Trace ID` on every event (see Step 3g-c). Events without it are grouped into a single turn.
 
-**Session lifecycle:** Send `[Agent] Session End` when the unit of work finishes. It is optional and recommended. There is no session context manager on the HTTP path to close it for you. If it never arrives, the server closes the session after 30 idle minutes by default, and after 24 hours from the session start when no per-session override is set. Enrichment runs once after the first close.
+**Session lifecycle:** Send `[Agent] Session End` when the unit of work finishes. It is optional and recommended. As with the SDK, nothing sends it for you. If it never arrives, the server closes the session after 30 idle minutes by default, and after 24 hours from the session start when no per-session override is set. Enrichment runs once after the first close.
 
 **Experiments:** If the conversation ran under an A/B test or feature flag variant, set `"[Agent] Experiments": ["<key>:<variant>"]` on every event (one string per experiment, at most 32) and, only when exactly one applies, `"[Agent] Experiment Key"`, `"[Agent] Experiment Variant"`, `"[Agent] Experiment Unit"` (`agent_session`, `turn` or `span`) and `"[Agent] Experiment Provider"`. Same values and limits as Step 3d; the HTTP API does not validate them for you.
 
@@ -1070,7 +1071,7 @@ curl -s -o /dev/null -w "%{http_code}" -X POST http://localhost:3000/chat \
 # Expected: 200.
 ```
 
-After the request completes, open **Amplitude > Agent Analytics > Sessions** and verify the session appears with the correct `userId`, `agentId`, and event sequence (User Message → AI Response → Session End). This is the behavioral confirmation — HTTP 200 only proves the transport accepted the request, not that events were recorded.
+After the request completes, open **Amplitude > Agent Analytics > Sessions** and verify the session appears with the correct `userId`, `agentId`, and event sequence (User Message → AI Response, plus Session End if your code sends one). This is the behavioral confirmation — HTTP 200 only proves the transport accepted the request, not that events were recorded.
 
 If the session does not appear within 60 seconds:
 - **Server-side apps:** most common cause is a missing `await ai.flush()` — non-serverless runtimes queue events in memory and never send them without an explicit flush.
@@ -1118,7 +1119,7 @@ Common issues and fixes:
 | userId: 0% | Can't create cohorts or link to User Activity | Find where user identity is available in the request (auth token, header, session cookie) and pass it to `agent.session({ userId })` |
 | Session ID: 0% | Sessions page empty, signals don't run | Wrap the route handler in `agent.session({ sessionId })`. Use the app's existing conversation/thread/ticket ID. |
 | Agent ID: 0% | Agent filter on Monitor doesn't work | Create a named agent with `ai.agent('name')` and use it for sessions |
-| Session End missing | Signals and the Session Record wait for the idle close instead of an explicit close | Send `[Agent] Session End` when the job finishes (`session.run()` with the default `trackSessionEnd: true`, or `trackSessionEnd()`). A multi-request session should set `trackSessionEnd: false` on each request and close once at the end. |
+| Session End missing | Signals and the Session Record wait for the idle close instead of an explicit close | Expected when the app has no real end: the idle timeout closes the session. Where the app defines the end (user closes the chat, ticket resolved), call `agent.trackSessionEnd({ sessionId })` there. For a one-shot job, `agent.session({ sessionId, trackSessionEnd: true })` closes it when `run()` exits. |
 | Cost USD: 0% | Monitor cost coverage is incomplete | Use canonical provider model ID (e.g., `'gpt-4o'` not `'my-gateway/gpt4'`), or set `totalCostUsd` explicitly |
 | Tokens: 0% | Token consumption charts empty | For manual `trackAiMessage`: pass `inputTokens`/`outputTokens` from the `response.usage` object. For provider wrappers: verify the response has a `.usage` field. |
 | Latency: 0% | Latency trend charts empty | Wrap the LLM call in `performance.now()` and pass `latencyMs` |
@@ -1200,7 +1201,7 @@ After the PR is merged and deployed:
   3. Verify you see sessions with the correct:
      - `userId` (matches your test user)
      - `agentId` (matches what you configured)
-     - Event sequence: User Message > AI Response > Session End
+     - Event sequence: User Message > AI Response, with the same Session ID on every turn (Session End only where your app calls `trackSessionEnd()`)
   4. Check AI Response events include `[Agent] Cost USD` when pricing is available
      (if cost is missing, the model name may not be recognized —
      see Step 4f remediation table)
@@ -1278,7 +1279,7 @@ After the PR is merged and deployed:
 | `s.trackAiMessage(content, model, provider, latencyMs, opts?)` — `opts`: `{ inputTokens?, outputTokens?, totalTokens?, totalCostUsd?, cacheReadTokens?, cacheCreationInputTokens?, modelTier?, wasCopied?, wasCached?, isError?, errorMessage?, attachments?, context? }`. `modelTier`: `'fast'` \| `'standard'` \| `'reasoning'`. | `[Agent] AI Response` |
 | `s.trackToolCall(toolName, latencyMs, success, opts?)` — `opts`: `{ input?, output?, errorMessage?, errorType?, context? }`. Field names are `input`/`output` (not `toolInput`/`toolOutput`, which TypeScript rejects and JavaScript silently drops). Use directly for synchronous tools; `tool()` HOF is async-only. | `[Agent] Tool Call` |
 | `s.trackConversation({ amplitude, userId, sessionId, agentId, messages })` — `messages`: `{ role: 'user'\|'assistant'\|'system', content, model?, provider?, latency_ms? }[]`. Convenience method for batch/replay: processes the array and emits the correct event sequence in one call. Useful for apps that reconstruct conversation history from logs. | `[Agent] User Message` + `[Agent] AI Response` sequence |
-| `s.trackSessionEnd(opts?)` — `opts`: `{ abandonmentTurn? }`. `abandonmentTurn`: the turn index at which the user abandoned the session — used for drop-off analysis. | `[Agent] Session End` |
+| `agent.trackSessionEnd({ sessionId, abandonmentTurn? })` — call it only where your app defines the end. `abandonmentTurn`: the turn index at which the user abandoned the session — used for drop-off analysis. | `[Agent] Session End` |
 | `s.score(name, value, targetId)` | `[Agent] Score` |
 
 ### Higher-Order Functions
@@ -1525,7 +1526,7 @@ export default {
 - Use `ClaudeAgentSDKTracker` from `@amplitude/ai/integrations/claude-agent-sdk`
 - **Essential fields** — two fields are required for events to be useful in Amplitude:
   - **`agentId`** (on `ai.agent()`) — identifies *which* AI feature produced the events. Without it, all events are lumped together with no way to filter by feature. This is the key the LLM Usage Application Registry maps to.
-  - **`userId` + `sessionId`** (on `agent.session()`) — ties all events into a single user conversation, powering funnels, retention, and conversation views. The session automatically emits `[Agent] Session End` when it closes.
+  - **`userId` + `sessionId`** (on `agent.session()`) — ties all events into a single user conversation, powering funnels, retention, and conversation views. `[Agent] Session End` is sent only when the app calls `trackSessionEnd()`; otherwise the idle timeout closes the session.
 - `tracker.hooks(session)` returns `PreToolUse`/`PostToolUse` hooks for `ClaudeAgentOptions` — tracks tool execution with precise latency
 - `tracker.process(session, message)` processes messages from `query()` stream to track AI responses and user messages
 
@@ -1569,7 +1570,7 @@ const threadOptions = { model: 'gpt-5.5' };
 const thread = new Codex().startThread(threadOptions);
 const tracker = new CodexSDKTracker({ model: threadOptions.model });
 
-const session = ai.agent('release-bot', { userId }).session({ trackSessionEnd: false });
+const session = ai.agent('release-bot', { userId }).session();
 const input = 'Fix the failing test';
 const { events } = await thread.runStreamed(input);
 for await (const event of tracker.track(session, events, input)) {

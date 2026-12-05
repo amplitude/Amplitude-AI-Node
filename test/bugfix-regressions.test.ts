@@ -54,7 +54,7 @@ describe('bugfix regressions', (): void => {
   it('session auto-ends even when callback throws', async (): Promise<void> => {
     const mock = new MockAmplitudeAI();
     const agent = mock.agent('auto-end-agent', { userId: 'u1' });
-    const session = agent.session({ sessionId: 'sess-throw' });
+    const session = agent.session({ trackSessionEnd: true, sessionId: 'sess-throw' });
 
     try {
       await session.run(async (): Promise<void> => {

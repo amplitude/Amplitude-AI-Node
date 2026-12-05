@@ -187,6 +187,7 @@ describe('createAmplitudeAIMiddleware', () => {
     };
 
     const middleware = createAmplitudeAIMiddleware({
+      trackSessionEvents: true,
       amplitudeAI: mock,
       userIdResolver: () => 'u1',
       sessionIdResolver: () => 'sess-1',
@@ -273,6 +274,7 @@ describe('createAmplitudeAIMiddleware', () => {
       let finish: (() => void) | null = null;
       let ctxDevice: string | null = null;
       const middleware = createAmplitudeAIMiddleware({
+      trackSessionEvents: true,
         amplitudeAI: mock,
         userIdResolver: () => null,
         deviceIdResolver: () => 'device-abc123',

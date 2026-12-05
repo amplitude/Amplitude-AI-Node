@@ -22,6 +22,9 @@ import {
   BEDROCK_AVAILABLE,
   extractBedrockInvokeModelResponse,
 } from './providers/bedrock.js';
+import { bedrockPricingModelId } from './providers/bedrock-pricing.js';
+
+type BedrockModelAliases = Readonly<Record<string, string>>;
 import { _GeminiModule, GEMINI_AVAILABLE } from './providers/gemini.js';
 import { _MistralModule, MISTRAL_AVAILABLE } from './providers/mistral.js';
 import { _OpenAIModule, OPENAI_AVAILABLE } from './providers/openai.js';
@@ -568,8 +571,11 @@ export function patchMistral(options: {
 export function patchBedrock(options: {
   amplitudeAI: AmplitudeAI;
   module?: unknown;
+  /** See `BedrockOptions.modelAliases`. */
+  modelAliases?: BedrockModelAliases | null;
 }): void {
   const { amplitudeAI } = options;
+  const modelAliases = options.modelAliases ? { ...options.modelAliases } : null;
   const mod =
     (options.module as Record<string, unknown> | null) ?? _BedrockModule;
 
@@ -621,6 +627,7 @@ export function patchBedrock(options: {
                     stream as AsyncIterable<unknown>,
                     startTime,
                     args[0],
+                    modelAliases,
                   ),
                 };
               }
@@ -630,9 +637,10 @@ export function patchBedrock(options: {
                 response,
                 startTime,
                 args[0],
+                modelAliases,
               );
             } else {
-              _trackBedrockResponse(tracker, response, startTime, args[0]);
+              _trackBedrockResponse(tracker, response, startTime, args[0], modelAliases);
             }
             return response;
           })
@@ -642,7 +650,7 @@ export function patchBedrock(options: {
                 tracker,
                 err,
                 startTime,
-                args[0],
+                _bedrockCommandInput(args[0]),
                 'bedrock',
               );
             }
@@ -692,11 +700,21 @@ export function patch(options: {
    * warnings per application.
    */
   appKey?: string | null;
+  /**
+   * Bedrock only: maps a `modelId` the SDK cannot price, such as an
+   * application inference profile ARN, to its base model ID for the cost
+   * lookup. See `BedrockOptions.modelAliases`.
+   */
+  modelAliases?: BedrockModelAliases | null;
 }): string[] {
   const patched: string[] = [];
   const mods = options.modules ?? {};
   const providers: Array<{
-    fn: (opts: { amplitudeAI: AmplitudeAI; module?: unknown }) => void;
+    fn: (opts: {
+      amplitudeAI: AmplitudeAI;
+      module?: unknown;
+      modelAliases?: BedrockModelAliases | null;
+    }) => void;
     available: boolean;
     name: string;
     moduleKey: string;
@@ -741,7 +759,11 @@ export function patch(options: {
   for (const { fn, available, name, moduleKey } of providers) {
     if (!available) continue;
     try {
-      fn({ amplitudeAI: options.amplitudeAI, module: mods[moduleKey] });
+      fn({
+        amplitudeAI: options.amplitudeAI,
+        module: mods[moduleKey],
+        modelAliases: options.modelAliases,
+      });
       if (_patchedProviders.has(name)) {
         patched.push(name);
       }
@@ -1568,13 +1590,14 @@ async function* _wrapPatchedBedrockStream(
   stream: AsyncIterable<unknown>,
   startTime: number,
   requestOpts: unknown,
+  modelAliases?: BedrockModelAliases | null,
 ): AsyncGenerator<unknown> {
   const ctx = getActiveContext();
   if (ctx == null) {
     yield* stream;
     return;
   }
-  const opts = requestOpts as Record<string, unknown> | undefined;
+  const opts = _bedrockCommandInput(requestOpts);
   let model = String(opts?.modelId ?? 'unknown');
   let content = '';
   let finishReason = '';
@@ -1650,10 +1673,11 @@ async function* _wrapPatchedBedrockStream(
         const latencyMs = performance.now() - startTime;
 
         let costUsd: number | null = null;
-        if (inputTokens != null && outputTokens != null) {
+        const pricingModel = bedrockPricingModelId(model, modelAliases);
+        if (pricingModel != null && inputTokens != null && outputTokens != null) {
           try {
             costUsd = calculateCost({
-              modelName: model,
+              modelName: pricingModel,
               inputTokens,
               outputTokens,
               defaultProvider: 'bedrock',
@@ -2401,11 +2425,22 @@ function _trackGeminiResponseUnguarded(
   );
 }
 
+/**
+ * The params of a Bedrock command. Real AWS SDK commands carry them on
+ * `.input`; test fixtures may pass a plain params object directly.
+ */
+function _bedrockCommandInput(command: unknown): Record<string, unknown> | undefined {
+  if (command == null || typeof command !== 'object') return undefined;
+  const input = (command as { input?: unknown }).input;
+  return (input != null && typeof input === 'object' ? input : command) as Record<string, unknown>;
+}
+
 function _trackBedrockResponseUnguarded(
   ai: AmplitudeAI,
   response: unknown,
   startTime: number,
   requestOpts: unknown,
+  modelAliases?: BedrockModelAliases | null,
 ): void {
   if (response == null || typeof response !== 'object') return;
 
@@ -2421,16 +2456,17 @@ function _trackBedrockResponseUnguarded(
     | undefined;
   const textBlock = content?.find((b) => b.text != null);
   const usage = resp.usage as Record<string, number> | undefined;
-  const opts = requestOpts as Record<string, unknown> | undefined;
+  const opts = _bedrockCommandInput(requestOpts);
   const modelName = String(opts?.modelId ?? 'unknown');
   const inputTokens = usage?.inputTokens;
   const outputTokens = usage?.outputTokens;
 
   let costUsd: number | null = null;
-  if (inputTokens != null && outputTokens != null) {
+  const pricingModel = bedrockPricingModelId(modelName, modelAliases);
+  if (pricingModel != null && inputTokens != null && outputTokens != null) {
     try {
       costUsd = calculateCost({
-        modelName,
+        modelName: pricingModel,
         inputTokens,
         outputTokens,
         defaultProvider: 'bedrock',
@@ -2503,6 +2539,7 @@ function _trackBedrockInvokeModelResponseUnguarded(
   response: unknown,
   startTime: number,
   requestOpts: unknown,
+  modelAliases?: BedrockModelAliases | null,
 ): void {
   if (response == null || typeof response !== 'object') return;
 
@@ -2510,10 +2547,7 @@ function _trackBedrockInvokeModelResponseUnguarded(
   if (ctx == null) return;
   if (isTrackerManaged()) return;
 
-  const command = requestOpts as Record<string, unknown> | undefined;
-  // Real AWS SDK commands carry params on `.input`; test fixtures may pass a
-  // plain params object directly.
-  const input = (command?.input ?? command ?? {}) as Record<string, unknown>;
+  const input = _bedrockCommandInput(requestOpts) ?? {};
   const modelName = String(input.modelId ?? 'unknown');
 
   const resp = response as Record<string, unknown>;
@@ -2526,10 +2560,11 @@ function _trackBedrockInvokeModelResponseUnguarded(
   );
 
   let costUsd: number | null = null;
-  if (extracted.inputTokens != null && extracted.outputTokens != null) {
+  const pricingModel = bedrockPricingModelId(modelName, modelAliases);
+  if (pricingModel != null && extracted.inputTokens != null && extracted.outputTokens != null) {
     try {
       costUsd = calculateCost({
-        modelName,
+        modelName: pricingModel,
         inputTokens: extracted.inputTokens,
         outputTokens: extracted.outputTokens,
         defaultProvider: 'bedrock',

@@ -384,7 +384,7 @@ describe('BoundAgent', () => {
     it('creates a session with inherited defaults', async (): Promise<void> => {
       const mock = createMock();
       const agent = mock.agent('bot', { userId: 'u1' });
-      const session = agent.session();
+      const session = agent.session({ trackSessionEnd: true });
 
       await session.run((s) => {
         s.trackUserMessage('In session');

@@ -39,6 +39,8 @@ interface WrapOpts {
    * For Anthropic clients, pass the `@anthropic-ai/sdk` module default export.
    */
   providerModule?: unknown;
+  /** Bedrock only: see `BedrockOptions.modelAliases`. */
+  modelAliases?: Readonly<Record<string, string>> | null;
   [key: string]: unknown;
 }
 
@@ -161,6 +163,7 @@ export function wrap(
         amplitude,
         client,
         bedrockModule,
+        modelAliases: opts?.modelAliases,
       });
     }
   }

@@ -110,7 +110,7 @@ describe('every event', () => {
     const mock = new MockAmplitudeAI();
     const agent = mock.agent('bot', { userId: 'user-1' });
     agent
-      .session({ experiments: [{ key: 'prompt', variant: 'v2', provider: 'statsig' }] })
+      .session({ trackSessionEnd: true, experiments: [{ key: 'prompt', variant: 'v2', provider: 'statsig' }] })
       .runSync((s) => {
         s.trackUserMessage('hi');
         s.trackAiMessage('hello', 'gpt-4o', 'openai', 10);

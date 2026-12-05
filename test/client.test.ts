@@ -146,7 +146,7 @@ describe('AmplitudeAI.tenant', () => {
 });
 
 describe('Session', () => {
-  it('auto-ends session on run completion', async () => {
+  it('does not end the session on run completion', async () => {
     const mock = new MockAmplitudeAI();
     const agent = mock.agent('bot', { userId: 'u1' });
     const session = agent.session({ sessionId: 'test-sess' });
@@ -158,9 +158,7 @@ describe('Session', () => {
 
     expect(mock.getEvents(EVENT_USER_MESSAGE)).toHaveLength(1);
     expect(mock.getEvents(EVENT_AI_RESPONSE)).toHaveLength(1);
-    expect(mock.getEvents(EVENT_SESSION_END)).toHaveLength(1);
-
-    mock.assertSessionClosed('test-sess');
+    expect(mock.getEvents(EVENT_SESSION_END)).toHaveLength(0);
   });
 
   it('auto-increments turn IDs', async () => {
@@ -243,7 +241,7 @@ describe('Session.score', () => {
 });
 
 describe('Session.runSync', () => {
-  it('runs synchronously and auto-ends session', () => {
+  it('runs synchronously without ending the session', () => {
     const mock = new MockAmplitudeAI();
     const agent = mock.agent('bot', { userId: 'u1' });
     const session = agent.session({ sessionId: 'sync-sess' });
@@ -255,8 +253,7 @@ describe('Session.runSync', () => {
 
     expect(result).toBe(42);
     expect(mock.getEvents(EVENT_USER_MESSAGE)).toHaveLength(1);
-    expect(mock.getEvents(EVENT_SESSION_END)).toHaveLength(1);
-    mock.assertSessionClosed('sync-sess');
+    expect(mock.getEvents(EVENT_SESSION_END)).toHaveLength(0);
   });
 });
 

@@ -11,6 +11,7 @@ import { resolveInboundContext, sessionAgentContextProperties } from './agent-co
 import { runWithContext, SessionContext } from './context.js';
 import { _headerRecord, extractContext, type HeadersLike, normalizeTraceId, parseTraceparent } from './propagation.js';
 import { getLogger } from './utils/logger.js';
+import { warnGeneratedSessionId } from './utils/session-warning.js';
 
 /** A static value or a `(req) => value` resolver for per-request values. */
 type ValueOrResolver<T> = T | ((req: unknown) => T | null) | null;
@@ -26,11 +27,16 @@ export interface MiddlewareOptions {
   userIdResolver: (req: unknown) => string | null;
   /**
    * Optional device / anonymous ID for the request (e.g. an Amplitude
-   * `device_id` your frontend sends). Lets anonymous traffic be tracked and
-   * still emit session-end events when there is no user ID.
+   * `device_id` your frontend sends). Lets anonymous traffic be tracked when
+   * there is no user ID.
    */
   deviceIdResolver?: (req: unknown) => string | null;
-  sessionIdResolver?: (req: unknown) => string;
+  /**
+   * Return the conversation ID your app already has for this request, the
+   * same on every turn. Without it every request gets a random session ID and
+   * becomes its own session.
+   */
+  sessionIdResolver?: (req: unknown) => string | null;
   agentId?: string | null;
   env?: string | null;
   /** Agent code version applied to every request's session. */
@@ -41,6 +47,12 @@ export interface MiddlewareOptions {
   context?: ValueOrResolver<Record<string, unknown>>;
   /** Group-analytics dict (static or per-request). */
   groups?: ValueOrResolver<Record<string, unknown>>;
+  /**
+   * Send `[Agent] Session End` after every response. Default `false`:
+   * Session End is an explicit app event, so a conversation that spans
+   * requests closes on the idle timeout or when the app calls
+   * `trackSessionEnd()`. Set `true` only when each request is a whole session.
+   */
   trackSessionEvents?: boolean;
   flushOnResponse?: boolean;
   /**
@@ -96,7 +108,7 @@ export function createAmplitudeAIMiddleware(options: MiddlewareOptions) {
     customerOrgId = null,
     context = null,
     groups = null,
-    trackSessionEvents = true,
+    trackSessionEvents = false,
     flushOnResponse = true,
     acceptContext = false,
   } = options;
@@ -116,7 +128,11 @@ export function createAmplitudeAIMiddleware(options: MiddlewareOptions) {
       : null;
     const userId = userIdResolver(req) ?? inbound?.userId ?? null;
     const deviceId = deviceIdResolver?.(req) ?? null;
-    const sessionId = inbound?.sessionId ?? sessionIdResolver?.(req) ?? randomUUID();
+    const resolvedSessionId = inbound?.sessionId || sessionIdResolver?.(req) || null;
+    if (resolvedSessionId == null && (userId != null || deviceId != null)) {
+      warnGeneratedSessionId();
+    }
+    const sessionId = resolvedSessionId ?? randomUUID();
     const parentAgentId = inbound?.parentAgentId ?? null;
 
     const traceId =

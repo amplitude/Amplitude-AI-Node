@@ -152,7 +152,7 @@ ${runtimes.map((r) => `- Agent built on the ${r.name}: the runtime owns the mode
 - Developers use Claude Code, Codex, goose, Cursor, Gemini CLI or GitHub Copilot and you want those sessions and their commits in Agent Analytics: run \`amplitude-ai coding-agents init\`, then \`amplitude-ai coding-agents doctor\`, and follow \`docs/integrations/<harness>.md\` (${codingAgents.harnesses.filter((h) => h.id !== 'buzz').map((h) => h.id).join(', ')}). The key is \`AMPLITUDE_AI_API_KEY\`, falling back to \`AMPLITUDE_API_KEY\`; the outcomes workflow reads the \`AMPLITUDE_API_KEY\` repository secret. Set \`AMPLITUDE_SESSION_TRIGGER\` (\`interactive\`, \`headless\`, \`ci\`, \`scheduled\`, \`event\`) where the harness can't tell how a session started; it becomes \`[Agent] Session Trigger\` and the commit's \`Agent-Trigger\` trailer (CI runs are \`ci\` without it). The outcomes workflow sends each code outcome as \`[Agent] Score\` (Evaluation Source \`outcome\`) on the session that wrote the commit; chart them by \`[Agent] Score Name\` with \`docs/integrations/recipes/code-outcomes.md\`.
 - Agent built on the Claude Agent SDK or the Codex SDK in your own app: use \`ClaudeAgentSDKTracker\` from \`@amplitude/ai/integrations/claude-agent-sdk\` or \`CodexSDKTracker\` from \`@amplitude/ai/integrations/codex-sdk\` inside \`ai.agent(...).session(...).run(...)\` (Path 1 of \`docs/integrations/claude-code.md\` and \`docs/integrations/codex.md\`).
 - Agents talk in Buzz (block/buzz): read the relay archive and forward with \`docs/integrations/buzz.md\`.
-${protocols.map((p) => `- Users reach your agent through their own personal agent over ${p.name}: set \`messageSource: 'personal_agent'\` on user turns an AI wrote and \`'user'\` on the user's own words, and put the personal agent in \`context\`. Use the Conversation ID as the session ID without \`session.run()\`, a device ID from \`iss\` and \`sub\` until sign-in, and send one Session End when the conversation closes; follow \`docs/integrations/${p.id}.md\`.`).join('\n')}
+${protocols.map((p) => `- Users reach your agent through their own personal agent over ${p.name}: set \`messageSource: 'personal_agent'\` on user turns an AI wrote and \`'user'\` on the user's own words, and put the personal agent in \`context\`. Use the Conversation ID as the session ID on every turn, a device ID from \`iss\` and \`sub\` until sign-in, and send one Session End when the conversation closes; follow \`docs/integrations/${p.id}.md\`.`).join('\n')}
 - Agents call each other over A2A, ACP or HTTP, including agents another company runs: send context with \`injectA2aMetadata\` / \`injectAcpMeta\` / \`injectContext\`, and on the receiver pass the extracted context to \`agent.session({ context })\` (never spread its fields into session options). A context signed with a shared \`AMPLITUDE_AI_CONTEXT_KEYS\` joins the caller's session; anything else starts a new session linked by \`[Agent] Peer Agent ID\`. Reply with \`injectA2aResponseMetadata\` / \`injectAcpResultMeta\` / \`injectResponseHeaders\`, attach replies to the call with \`trackToolCall(..., { peer })\`, and spread \`contextProperties()\` into business events such as a checkout. See "Agents in other processes" in \`amplitude-ai.md\`.
 - Conversations already traced in ${tracingTools.map((p) => p.name).join(', ')}: forward them, including history, over HTTP by following \`docs/integrations/<tool>.md\`.
 - Conversations or traces already in a warehouse (${warehouses.sources.join(', ')}), including Google ADK's BigQuery Agent Analytics table (\`docs/integrations/warehouses/adk-bigquery-agent-analytics.md\`): follow \`docs/integrations/warehouses/README.md\`; check output with \`docs/integrations/check-agent-events.mjs\`.
@@ -175,7 +175,7 @@ Prompt:
 
 - zero-code patching — \`patch({ amplitudeAI: ai })\`
 - wrap-openai — \`wrap(existingClient, ai)\`
-- bound-agent-session — \`ai.agent('id').session({ userId }).run(fn)\`
+- bound-agent-session — \`ai.agent('id').session({ sessionId, userId }).run(fn)\`
 - multi-agent-runas — \`s.runAs(childAgent, fn)\`
 - tool-decorator — \`tool(fn, { name: 'tool_name' })\`
 - observe-spans — \`observe(fn, { name: 'span-name' })\`
@@ -184,6 +184,7 @@ Prompt:
 
 ## Gotchas
 
+- \`session_id\` (\`sessionId\` in Node) is the conversation ID your app already has: the same on every turn, never a per-request UUID. \`[Agent] Session End\` is an explicit app event: send it only when the conversation has really ended. If there is no real end, don't send it; the idle timeout closes the session.
 - \`tool()\` in Node requires explicit JSON schema for robust agent input shaping.
 - Keep \`AMPLITUDE_AI_API_KEY\` available in runtime env for telemetry delivery.
 - Use \`MockAmplitudeAI\` for deterministic tests.
@@ -404,17 +405,18 @@ const recipeAgent = shoppingAgent.child('recipe-agent', {
 Create a session for multi-turn tracking.
 \`\`\`
 const session = agent.session({
-  sessionId?: string,        // defaults to random UUID
+  sessionId?: string,        // your conversation ID, same on every turn (random UUID + one-time warning if omitted)
   userId?: string,
   deviceId?: string,
   browserSessionId?: string, // links to Amplitude browser session
   autoFlush?: boolean,       // auto-flush on completion (default: auto-detect serverless)
   experiments?: { key, variant, provider?, unit? }[], // overrides the agent's, by key
+  trackSessionEnd?: boolean, // send Session End when run() exits (default false)
 });
 \`\`\`
 
 ### session.run(fn) / session.runSync(fn)
-Execute code within session context. Auto-ends session when fn completes.
+Execute code within session context. Sends no Session End on exit unless \`trackSessionEnd: true\` or \`s.setEnrichments()\` was called.
 Provider calls inside run() are automatically tagged with session/agent identity.
 \`\`\`
 await session.run(async (s) => {
@@ -422,7 +424,9 @@ await session.run(async (s) => {
   // ... LLM calls are auto-tracked by provider wrappers ...
   s.trackAiMessage(response, model, provider, latencyMs);
 });
-// Session automatically ends here, [Agent] Session End emitted.
+// No Session End here. Where your app defines the end (user closes the chat,
+// ticket resolved), call agent.trackSessionEnd({ sessionId }); otherwise the
+// idle timeout closes the session.
 \`\`\`
 
 ### s.runAs(childAgent, fn) / s.runAsSync(childAgent, fn)
@@ -521,12 +525,13 @@ const session = agent.session({ context: extractContext(message.headers) });
 Signed context (\`AMPLITUDE_AI_CONTEXT_KEYS\` on both sides) joins the sender's session; anything else is linked with \`[Agent] Peer Agent ID\`. See "Agents in other processes" below.
 
 ### createAmplitudeAIMiddleware(opts)
-Express/Fastify/Hono middleware for automatic session tracking.
+Express/Fastify/Hono middleware that opens a session context per request. It sends no Session End unless \`trackSessionEvents: true\`.
 \`\`\`
 import { createAmplitudeAIMiddleware } from '@amplitude/ai';
 app.use(createAmplitudeAIMiddleware({
   amplitudeAI: ai,
   userIdResolver: (req) => req.user?.id ?? null, // authenticated user, not a request header
+  sessionIdResolver: (req) => req.body?.conversationId ?? null, // same on every turn
 }));
 \`\`\`
 
@@ -745,7 +750,7 @@ with code examples for every step. Read this for guided instrumentation.
 | [Agent] AI Response | Provider wrappers (auto) or s.trackAiMessage() |
 | [Agent] Tool Call | tool() HOF (auto) or s.trackToolCall() |
 | [Agent] Span | observe() HOF (auto) or s.trackSpan() |
-| [Agent] Session End | session.run() completion (auto) or s.trackSessionEnd() |
+| [Agent] Session End | agent.trackSessionEnd() (explicit), or session.run() exit with trackSessionEnd: true or setEnrichments() |
 | [Agent] Score | ai.score() or s.score() |
 | [Agent] Embedding | provider wrappers (auto) |
 | [Agent] Session Enrichment | s.trackSessionEnrichment() |

@@ -16,7 +16,7 @@ import {
 import { agentContextSpanAttributes } from './agent-context-properties.js';
 import { _getOtelOwner } from './client.js';
 import { PrivacyConfig, redactPiiPatterns } from './core/privacy.js';
-import { trackSessionEnd, trackSpan, trackToolCall } from './core/tracking.js';
+import { trackSpan, trackToolCall } from './core/tracking.js';
 import {
   AMP_AGENT_ID,
   AMP_INPUT_STATE,
@@ -27,6 +27,7 @@ import {
 } from './otel/conventions.js';
 import type { AmplitudeLike } from './types.js';
 import { getLogger } from './utils/logger.js';
+import { warnGeneratedSessionId } from './utils/session-warning.js';
 
 const _require = createRequire(import.meta.url);
 
@@ -494,8 +495,9 @@ export type ObserveWrapped<T extends AnyFn> = T extends (
  * - `observe(opts)(fn)`
  *
  * If called inside an active session context, spans attach to that session.
- * If no context is active, observe creates a short-lived session boundary and
- * emits a session-end event when the wrapped function completes.
+ * If no context is active, observe generates a session ID for the call (and
+ * warns once) but sends no `[Agent] Session End`. Call it inside
+ * `agent.session({ sessionId }).run(...)` to group calls into one session.
  */
 export function observe<T extends AnyFn>(
   fn: T,
@@ -635,6 +637,7 @@ function _wrapObserve<T extends AnyFn>(fn: T, opts: ObserveOptions): T {
     const params = _resolveObserveParams(opts);
     const ctx = getActiveContext();
     const ownsSession = ctx == null;
+    if (ownsSession) warnGeneratedSessionId();
     const sessionId = ctx?.sessionId ?? randomUUID();
 
     const runFn = async (): Promise<unknown> => {
@@ -693,22 +696,6 @@ function _wrapObserve<T extends AnyFn>(fn: T, opts: ObserveOptions): T {
             throw exc;
           } finally {
             span.end();
-            if (ownsSession && params.amplitude != null) {
-              try {
-                trackSessionEnd({
-                  amplitude: params.amplitude,
-                  userId: params.userId,
-                  sessionId,
-                  env: params.env,
-                  agentId: params.agentId || spanName,
-                  privacyConfig: params.privacyConfig,
-                });
-              } catch (e) {
-                getLogger().error(
-                  `Failed to end @observe session '${spanName}': ${e}`,
-                );
-              }
-            }
           }
         });
       }
@@ -754,22 +741,6 @@ function _wrapObserve<T extends AnyFn>(fn: T, opts: ObserveOptions): T {
             );
           }
 
-          if (ownsSession) {
-            try {
-              trackSessionEnd({
-                amplitude: params.amplitude,
-                userId: params.userId,
-                sessionId,
-                env: params.env,
-                agentId: params.agentId || spanName,
-                privacyConfig: params.privacyConfig,
-              });
-            } catch (e) {
-              getLogger().error(
-                `Failed to end @observe session '${spanName}': ${e}`,
-              );
-            }
-          }
         }
       }
     };
