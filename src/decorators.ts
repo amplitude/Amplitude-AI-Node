@@ -637,7 +637,9 @@ function _wrapObserve<T extends AnyFn>(fn: T, opts: ObserveOptions): T {
     const params = _resolveObserveParams(opts);
     const ctx = getActiveContext();
     const ownsSession = ctx == null;
-    if (ownsSession) warnGeneratedSessionId();
+    if (ownsSession && params.amplitude != null && params.userId) {
+      warnGeneratedSessionId();
+    }
     const sessionId = ctx?.sessionId ?? randomUUID();
 
     const runFn = async (): Promise<unknown> => {

@@ -260,7 +260,7 @@ function addSessionWrapping(
       EXPRESS_HANDLER_HEAD_RE,
       agentLine,
       `\n    // TODO(required): Replace with the real user ID from your auth/request context.\n    // Without a real userId, per-user funnels, retention, and cohorts won't work.\n    const _userId = 'anonymous'; // e.g. req.user.id, req.auth.sub, req.session.userId\n    // ${SESSION_ID_TODO}\n    const _sessionId: string | null = null; // e.g. req.body.conversationId, req.params.threadId\n    ${experimentsTodo.replace(/\n {2}/g, '\n    ')}const _response = await agent.session({ sessionId: _sessionId, userId: _userId }).run(async (s) => {`,
-      `    });\n${sessionEndNote('    ')}`,
+      `    });\n${sessionEndNote('    ')}    return _response;\n`,
     );
   }
 

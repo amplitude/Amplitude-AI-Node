@@ -195,6 +195,57 @@ describe('patching streaming + azure coverage', () => {
     expect(call?.finishReason).toBe('end_turn');
   });
 
+  it.each(['ConverseCommand', 'ConverseStreamCommand'])(
+    'patchBedrock %s counts cache read and write tokens in input and cost',
+    async (commandName): Promise<void> => {
+      const modelId = 'anthropic.claude-3-5-sonnet-20240620-v1:0';
+      const usage = { inputTokens: 10, outputTokens: 5, cacheReadInputTokens: 1000, cacheWriteInputTokens: 200 };
+      class ConverseCommand {
+        constructor(public input: unknown) {}
+      }
+      class ConverseStreamCommand {
+        constructor(public input: unknown) {}
+      }
+      const stream = commandName === 'ConverseStreamCommand';
+      const Command = stream ? ConverseStreamCommand : ConverseCommand;
+      async function* events(): AsyncGenerator<Record<string, unknown>> {
+        yield { contentBlockDelta: { delta: { text: 'hi' } } };
+        yield { metadata: { usage } };
+      }
+      mockBedrockSend.mockResolvedValueOnce(
+        stream ? { stream: events() } : { output: { message: { content: [{ text: 'hi' }] } }, usage },
+      );
+      patchBedrock({ amplitudeAI: ai as never });
+
+      const client = new (FakeBedrockClient as unknown as new () => {
+        send: (command: unknown) => Promise<unknown>;
+      })();
+      const response = (await client.send(new Command({ modelId, messages: [] }))) as {
+        stream?: AsyncIterable<unknown>;
+      };
+      if (response.stream) for await (const _e of response.stream) { /* consume */ }
+
+      const call = ai.trackAiMessage.mock.calls[0]?.[0] as Record<string, number>;
+      expect(call.inputTokens).toBe(1210);
+      expect(call.cacheReadTokens).toBe(1000);
+      expect(call.cacheCreationTokens).toBe(200);
+      const { calculateCost } = await import('../src/utils/costs.js');
+      expect(call.totalCostUsd).toBe(
+        calculateCost({
+          modelName: modelId,
+          inputTokens: 1210,
+          outputTokens: 5,
+          cacheReadInputTokens: 1000,
+          cacheCreationInputTokens: 200,
+          defaultProvider: 'bedrock',
+        }),
+      );
+      expect(call.totalCostUsd).toBeGreaterThan(
+        calculateCost({ modelName: modelId, inputTokens: 10, outputTokens: 5, defaultProvider: 'bedrock' }) ?? 0,
+      );
+    },
+  );
+
   it('patchBedrock tracks and rethrows errors for Converse commands', async (): Promise<void> => {
     class ConverseCommand {}
     mockBedrockSend.mockRejectedValueOnce(new Error('bedrock down'));

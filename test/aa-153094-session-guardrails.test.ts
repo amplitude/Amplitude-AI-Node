@@ -9,6 +9,7 @@ import { instrumentFile, SESSION_END_NOTE, SESSION_ID_TODO } from '../src/mcp/in
 import type { ScanResult } from '../src/mcp/scan-project.js';
 import { createAmplitudeAIMiddleware } from '../src/middleware.js';
 import { MockAmplitudeAI } from '../src/testing.js';
+import { calculateCost, getGenaiPriceLookupCandidates } from '../src/utils/costs.js';
 import {
   _resetGeneratedSessionIdWarning,
   GENERATED_SESSION_ID_WARNING,
@@ -153,6 +154,68 @@ describe('generated session ID warning', () => {
     });
     expect(sessionWarnings()).toBe(1);
   });
+
+  it('leaves the warning for a tracked call after untracked observe() and trackConversation()', async (): Promise<void> => {
+    const mock = new MockAmplitudeAI();
+    await observe(async (): Promise<string> => 'x', { name: 'anon', amplitude: mock.amplitude })();
+    trackConversation({ amplitude: mock.amplitude, messages: [{ role: 'user', content: 'hi' }] });
+    expect(sessionWarnings()).toBe(0);
+    trackConversation({
+      amplitude: mock.amplitude,
+      userId: 'u1',
+      messages: [{ role: 'user', content: 'hi' }],
+    });
+    expect(sessionWarnings()).toBe(1);
+  });
+
+  it('leaves the warning for a tracked call after observe() with a user but no client', async (): Promise<void> => {
+    const mock = new MockAmplitudeAI();
+    await observe(async (): Promise<string> => 'x', { name: 'no-client', userId: 'u1' })();
+    expect(sessionWarnings()).toBe(0);
+    trackConversation({
+      amplitude: mock.amplitude,
+      userId: 'u1',
+      messages: [{ role: 'user', content: 'hi' }],
+    });
+    expect(sessionWarnings()).toBe(1);
+  });
+
+  it('warns for a nested session without a sessionId', async (): Promise<void> => {
+    const mock = new MockAmplitudeAI();
+    const agent = mock.agent('bot', { userId: 'u1' });
+    await agent
+      .session({ sessionId: 'conv-1' })
+      .run(() => agent.session().run((s) => s.trackUserMessage('hi')));
+    expect(sessionWarnings()).toBe(1);
+  });
+});
+
+describe('Bedrock-only models without a provider', () => {
+  it.each([
+    'us.amazon.nova-pro-v1:0',
+    'amazon.nova-lite-v1:0',
+    'meta.llama3-70b-instruct-v1:0',
+    'bedrock/us.amazon.nova-pro-v1:0',
+  ])('prices %s the same as with provider bedrock', (model): void => {
+    const cost = calculateCost({ modelName: model, inputTokens: 1000, outputTokens: 1000 });
+    expect(cost).toBeGreaterThan(0);
+    expect(cost).toBe(
+      calculateCost({
+        modelName: model.replace(/^bedrock\//, ''),
+        inputTokens: 1000,
+        outputTokens: 1000,
+        defaultProvider: 'bedrock',
+      }),
+    );
+  });
+
+  it.each(['gpt-4o', 'gpt-4.1', 'claude-3-5-sonnet-20240620', 'anthropic.claude-3-5-sonnet-20240620-v1:0'])(
+    'keeps the first lookup for %s unchanged',
+    (model): void => {
+      expect(getGenaiPriceLookupCandidates(model)[0]?.model).toBe(model);
+      expect(calculateCost({ modelName: model, inputTokens: 1000, outputTokens: 1000 })).toBeGreaterThan(0);
+    },
+  );
 });
 
 describe('Session End is explicit', () => {
@@ -261,6 +324,18 @@ describe('generated code', () => {
     '});',
     '',
   ].join('\n');
+  const HONO = [
+    "import { Hono } from 'hono';",
+    "import OpenAI from 'openai';",
+    'const client = new OpenAI();',
+    'const app = new Hono();',
+    "app.post('/chat', async (c) => {",
+    '  const body = await c.req.json();',
+    "  const result = await client.chat.completions.create({ model: 'gpt-4o', messages: body.messages });",
+    '  return c.json(result);',
+    '});',
+    '',
+  ].join('\n');
 
   function syntaxErrors(source: string): string[] {
     const out = ts.transpileModule(source, {
@@ -273,6 +348,7 @@ describe('generated code', () => {
   it.each([
     ['src/app/api/chat/route.ts', ROUTE],
     ['src/server.ts', EXPRESS],
+    ['src/hono.ts', HONO],
   ])('instrument_file advanced output for %s requires a sessionId and parses', (filePath, source): void => {
     const out = instrumentFile({
       source,
@@ -288,6 +364,31 @@ describe('generated code', () => {
     expect(out).toContain('// agent.trackSessionEnd({ sessionId: _sessionId });');
     expect(out.indexOf('const agent =')).toBeLessThan(out.search(/app\.post|export async function POST/));
     expect(syntaxErrors(out)).toEqual([]);
+  });
+
+  it('instrument_file advanced output for Hono returns the handler reply', async (): Promise<void> => {
+    const out = instrumentFile({
+      source: HONO,
+      filePath: 'src/hono.ts',
+      tier: 'advanced',
+      bootstrapImportPath: '@/lib/amplitude',
+      agentId: 'chat',
+      providers: ['openai'],
+    });
+    const handler = out.slice(out.indexOf("app.post('/chat'"));
+    const js = ts.transpileModule(handler.replace(/^app\.post\('\/chat', /, 'return (').replace(/\);\s*$/, ');'), {
+      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+    }).outputText;
+    const reply = { ok: true };
+    const session = { run: async (fn: (s: unknown) => unknown): Promise<unknown> => fn({}) };
+    const fn = new Function('agent', 'ai', 'client', js) as (...a: unknown[]) => (c: unknown) => Promise<unknown>;
+    const handle = fn(
+      { session: () => session },
+      { flush: async () => {} },
+      { chat: { completions: { create: async () => ({}) } } },
+    );
+    const c = { req: { json: async () => ({ messages: [] }) }, json: () => reply };
+    await expect(handle(c)).resolves.toBe(reply);
   });
 
   it('generate_verify_test checks one session across turns and an explicit end', (): void => {
