@@ -79,6 +79,8 @@ Usually a day: map Stage 1, run the query on a few conversations, check the outp
 
 **If you are a coding agent, start here and follow the phases in order.** Use the exact property strings shown; they are case- and space-sensitive. Edit only Stage 1 of the query. Never compute Turn IDs, Trace IDs, or `insert_id` yourself; Stage 2 does.
 
+For Databricks, start with the [Quick Start](#quick-start) to inspect the source. Follow the mapping phases below if the source contains raw conversations.
+
 ### Do not guess
 
 Stop and ask the user for these. Never infer them from column names:
@@ -231,9 +233,59 @@ Every query outputs `import_cursor`: the time the conversation settled. Snowflak
 
 #### Databricks
 
-Databricks event import reads new rows from a Delta table's change data feed and can't read views, so the query writes into a table that Amplitude imports:
+##### Quick Start
 
-1. Create the table Amplitude imports from:
+Fill in the table, Amplitude project ID, and transcript preference, then give this prompt to your coding agent.
+
+```text
+Connect Databricks table <catalog.schema.table> to Amplitude project <project ID>.
+Transcript import: <allowed or metadata only>.
+Follow the Databricks section of https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/warehouses/README.md.
+Start with a read-only dry run. Reuse existing [Agent] events if valid. Validate
+the import SQL, including any transcript, voice, or score fields present, and
+show me the results. Ask only for missing information needed to proceed. After
+I approve the dry run, configure the source and verify the first sync.
+```
+
+Inspect the source with your available Databricks SQL connection. Sample complete events from at least two sessions when available, and confirm the project region and content preference. Then choose the path that matches the table:
+
+- **Already has `[Agent]` events.** Import directly from the existing Delta table once [change data feed (CDF)](https://amplitude.com/docs/data/source-catalog/databricks#enable-cdf-on-your-tables) is enabled. Preserve the existing identity, timestamps, event IDs, and session-end events. Check that the selected rows belong to complete sessions. Continue to [Validate the import SQL](#validate-the-import-sql).
+- **Has raw conversations.** Follow [Raw conversation tables](#raw-conversation-tables) to map and materialize the event rows.
+
+You can run the dry run with read-only warehouse access. For a new Amplitude connection, have the Databricks all-purpose compute hostname and JDBC/ODBC HTTP Path ready. Enter the approved authentication credentials directly in Amplitude. See the [Databricks source guide](https://amplitude.com/docs/data/source-catalog/databricks#connect-to-databricks).
+
+##### Validate the import SQL
+
+Use the fully qualified Delta table name. The example parses JSON text into a struct. If `event_properties` is already a struct, use a projection that preserves the required fields and applies the selected content policy.
+
+<!-- warehouse-sql:databricks:import:start -->
+```sql
+SELECT
+  event_type,
+  user_id,
+  device_id,
+  time,
+  insert_id,
+  from_json(event_properties, '`[Agent] Session ID` STRING, `[Agent] Agent ID` STRING, `[Agent] Runtime` STRING, `[Agent] SDK Version` STRING, `[Agent] Ingestion Path` STRING, `[Agent] Source` STRING, `[Agent] Content Mode` STRING, `[Agent] Context` STRING, `[Agent] Experiments` ARRAY<STRING>, `[Agent] Experiment Key` STRING, `[Agent] Experiment Variant` STRING, `[Agent] Experiment Unit` STRING, `[Agent] Trace ID` STRING, `[Agent] Turn ID` BIGINT, `[Agent] Message ID` STRING, `[Agent] Invocation ID` STRING, `[Agent] Component Type` STRING, `[Agent] Tool Name` STRING, `[Agent] Tool Success` BOOLEAN, `[Agent] Is Error` BOOLEAN, `[Agent] Error Message` STRING, `[Agent] Latency Ms` DOUBLE, `[Agent] Parent Message ID` STRING, `[Agent] Tool Input` STRING, `[Agent] Tool Output` STRING, `[Agent] Model Name` STRING, `[Agent] Provider` STRING, `[Agent] Input Tokens` BIGINT, `[Agent] Output Tokens` BIGINT, `[Agent] Cost USD` DOUBLE, `[Agent] Span ID` STRING, `[Agent] Span Name` STRING, `[Agent] Input State` STRING, `[Agent] Output State` STRING, `$llm_message` STRUCT<text: STRING>') AS event_properties
+FROM amplitude_agent_events
+```
+<!-- warehouse-sql:databricks:import:end -->
+
+Match the JSON schema to the properties you intend to import. `from_json` drops keys absent from its schema. For voice and score events, include the recorded `[Agent] Channel`, voice direction and timing properties, and score name, value, and target fields when present. Preserve numeric zero scores. For metadata-only imports, omit content fields from the projection, including transcripts, tool and span payloads, error messages, and recording URLs. Review any custom properties that can contain content.
+
+Run the exact import `SELECT` on sample sessions using read-only access. For raw conversations whose output table is still being prepared, apply the same projection to the mapped sample in a read-only query. Compare event counts and non-null field counts before and after the projection, check that approved transcripts are still present or omitted as requested, and run the [checker](#phase-3-run-and-check) on the projected events. Summarize the results and get approval before creating the source or scheduling a job.
+
+##### Connect and verify
+
+1. In the target Amplitude project, open **Amplitude Data > Catalog > Sources > Databricks**. Connect to Databricks, choose **Event** and **Append Only Sync**, and use the fully qualified Delta table in the import query.
+2. Paste the validated query and click **Test SQL**. Choose **First Version** when the approved scope includes existing rows, then name the source and save it with the desired frequency, such as hourly.
+3. In **Ingestion Jobs**, wait for the first sync to finish. Compare the uploaded, ingested, and rejected totals with the approved scope. In Agent Analytics, open the expected sessions and check the transcript and voice details where applicable. Verify custom call scores on the ingested score events. For historical imports, use the user's activity timeline to inspect ingested events if Live Events has no results. If the job completes before sessions appear, recheck the session viewer before reporting success.
+
+##### Raw conversation tables
+
+Use the matching [format guide](#pick-your-format) and [mapping procedure](#phase-2-map) to turn raw conversations into `[Agent]` events. Follow the sampling and coverage checks, then apply [Validate the import SQL](#validate-the-import-sql) to the mapped sample. Once approved, materialize the events below. Databricks import uses CDF on a Delta table. The mapping view supplies rows to that table.
+
+1. Create the Delta table with CDF enabled.
 
 <!-- warehouse-sql:databricks:table:start -->
 ```sql
@@ -249,8 +301,8 @@ CREATE TABLE IF NOT EXISTS amplitude_agent_events (
 ```
 <!-- warehouse-sql:databricks:table:end -->
 
-2. Create the view from your format page (the Databricks query is a `CREATE OR REPLACE VIEW amplitude_agent_events_v` statement).
-3. Schedule this statement as a Databricks job, for example hourly. It adds newly settled events and skips ones already there:
+2. Create the mapping view from your format page. The Databricks query starts with `CREATE OR REPLACE VIEW amplitude_agent_events_v`.
+3. Run this `MERGE` to populate the table, then schedule it as a Databricks job for future data. It inserts settled events with new `insert_id` values.
 
 <!-- warehouse-sql:databricks:merge:start -->
 ```sql
@@ -261,23 +313,7 @@ WHEN NOT MATCHED THEN INSERT *;
 ```
 <!-- warehouse-sql:databricks:merge:end -->
 
-4. In Amplitude Data, go to **Catalog > Sources** and choose **Databricks**. Connect with the credentials from the [Databricks source guide](https://amplitude.com/docs/data/source-catalog/databricks), select the `amplitude_agent_events` table, data type **Event**, and **Append Only Sync**.
-5. Paste this import query (use the full `catalog.schema.amplitude_agent_events` name you selected), then click **Test SQL**:
-
-<!-- warehouse-sql:databricks:import:start -->
-```sql
-SELECT
-  event_type,
-  user_id,
-  device_id,
-  time,
-  insert_id,
-  from_json(event_properties, '`[Agent] Session ID` STRING, `[Agent] Agent ID` STRING, `[Agent] Runtime` STRING, `[Agent] SDK Version` STRING, `[Agent] Ingestion Path` STRING, `[Agent] Source` STRING, `[Agent] Content Mode` STRING, `[Agent] Context` STRING, `[Agent] Experiments` ARRAY<STRING>, `[Agent] Experiment Key` STRING, `[Agent] Experiment Variant` STRING, `[Agent] Experiment Unit` STRING, `[Agent] Trace ID` STRING, `[Agent] Turn ID` BIGINT, `[Agent] Message ID` STRING, `[Agent] Invocation ID` STRING, `[Agent] Component Type` STRING, `[Agent] Tool Name` STRING, `[Agent] Tool Success` BOOLEAN, `[Agent] Is Error` BOOLEAN, `[Agent] Error Message` STRING, `[Agent] Latency Ms` DOUBLE, `[Agent] Parent Message ID` STRING, `[Agent] Tool Input` STRING, `[Agent] Tool Output` STRING, `[Agent] Model Name` STRING, `[Agent] Provider` STRING, `[Agent] Input Tokens` BIGINT, `[Agent] Output Tokens` BIGINT, `[Agent] Cost USD` DOUBLE, `[Agent] Span ID` STRING, `[Agent] Span Name` STRING, `[Agent] Input State` STRING, `[Agent] Output State` STRING, `$llm_message` STRUCT<text: STRING>') AS event_properties
-FROM amplitude_agent_events
-```
-<!-- warehouse-sql:databricks:import:end -->
-
-6. Select **First** as the table version for the initial import, choose a sync frequency, and name the source.
+Use the populated Delta table for [Connect and verify](#connect-and-verify).
 
 ### When a conversation resumes
 
@@ -306,7 +342,7 @@ If your format is public and others would use it, a pull request adding a format
 | Messages out of order | Timestamps lack precision or a timezone | Convert to UTC with at least millisecond precision |
 | Events duplicate after a re-sync | `message_id` changed between runs | Use a stored ID or a stable position, never a random value |
 | Conversations never import | Rows land later than `settle_hours` after the last message | Raise `settle_hours` above the load delay |
-| Databricks sync imports nothing | Change data feed isn't enabled, or the MERGE job isn't running | Recreate the table with the generated statement and check the job |
+| Databricks sync imports nothing | CDF is disabled, or the raw-conversation job hasn't populated the Delta table | Check CDF and confirm the selected table has events. For raw conversations, check the `MERGE` job. |
 
 ## Raw HTML content
 
