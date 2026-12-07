@@ -247,10 +247,13 @@ show me the results. Ask only for missing information needed to proceed. After
 I approve the dry run, configure the source and verify the first sync.
 ```
 
-Inspect the source with your available Databricks SQL connection. Sample complete events from at least two sessions when available, and confirm the project region and content preference. Then choose the path that matches the table:
+Choose the path that matches your source:
 
-- **Already has `[Agent]` events.** Import directly from the existing Delta table once [change data feed (CDF)](https://amplitude.com/docs/data/source-catalog/databricks#enable-cdf-on-your-tables) is enabled. Preserve the existing identity, timestamps, event IDs, and session-end events. Check that the selected rows belong to complete sessions. Continue to [Validate the import SQL](#validate-the-import-sql).
-- **Has raw conversations.** Follow [Raw conversation tables](#raw-conversation-tables) to map and materialize the event rows.
+- **Databricks with `[Agent]` events.** [Validate the import SQL](#validate-the-import-sql) and import from the existing Delta table with [change data feed (CDF)](https://amplitude.com/docs/data/source-catalog/databricks#enable-cdf-on-your-tables) enabled. Keep the existing identities, timestamps, IDs, and session-end events.
+- **Databricks with raw calls or conversations.** Follow [Raw conversation tables](#raw-conversation-tables). For Retell, use the [Retell event contract](../retell.md#event-contract) to map voice properties and `call_success` when recorded.
+- **Calls only in Retell.** Use the [Retell API forwarder](../retell.md#part-2-coding-agent-procedure) to import directly into Amplitude.
+
+For Databricks, sample at least two complete sessions when available and confirm the project region and content preference.
 
 You can run the dry run with read-only warehouse access. For a new Amplitude connection, have the Databricks all-purpose compute hostname and JDBC/ODBC HTTP Path ready. Enter the approved authentication credentials directly in Amplitude. See the [Databricks source guide](https://amplitude.com/docs/data/source-catalog/databricks#connect-to-databricks).
 
