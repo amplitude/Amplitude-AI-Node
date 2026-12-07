@@ -1748,6 +1748,17 @@ describe('forwarder core and adapters', () => {
     }
   });
 
+  it('marks only the Google Gen AI guide verified and keeps its chat tool-call caveat', () => {
+    const manifest = JSON.parse(readPage('manifest.json')) as { providers: { id: string; last_verified: string }[] };
+    const verified = Object.fromEntries(manifest.providers.map((p) => [p.id, p.last_verified]));
+    expect(verified).toEqual({ 'claude-platform': 'pending_live_capture', 'google-genai': '2026-12-07' });
+    const page = readPage('google-genai.md');
+    expect(page).toContain('Last verified: 2026-12-07, against');
+    expect(page).toContain('With `chats.send_message`, the instrumentor does not wrap the function, so no `[Agent] Tool Call` is recorded.');
+    expect(page).toContain('Only the `models.generate_content` path produces a tool span with 1.3b0.');
+    expect(readPage('README.md')).toMatch(/\[google-genai\.md\]\(\.\/google-genai\.md\).*\| 2026-12-07 \|/);
+  });
+
   it('documents the Claude Console destination and the rules Amplitude applies to its spans', () => {
     const page = readPage('claude-platform.md');
     expect(page).not.toContain(CORE_START);
