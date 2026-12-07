@@ -109,7 +109,7 @@ On Managed Agents, send the header on `sessions.create` when it has `initial_eve
 
 **Managed Agents.** Amplitude uses `anthropic.session.id` as `[Agent] Session ID` for these spans, so one Managed Agents session is one Amplitude session across all of its threads and traces. When a span's `gen_ai.conversation.id` (the session thread) differs from the session id, Amplitude keeps it on the event as `gen_ai.conversation.id`. Each `anthropic.session.turn` span carries the Anthropic agent's id in `gen_ai.agent.id`, which becomes `[Agent] Agent ID`. Model-request and tool spans carry no agent id.
 
-**Messages API.** The API's spans for a Messages API request have no session or conversation id, and the API copies only `user.id` from baggage. Amplitude falls back to the trace id, so each request is its own single-turn session. Messages API spans also carry no agent id; Amplitude does not use `service.name` (`claude-platform`) as one.
+**Messages API.** The API's spans for a Messages API request have no session or conversation id, and the API copies only `user.id` from baggage. Amplitude falls back to the trace id, so each request is its own single-turn session. Messages API spans also carry no agent id, so Amplitude uses the resource `service.name`, `claude-platform`, as `[Agent] Agent ID`. Managed Agents model request and tool spans without `gen_ai.agent.id` get the same fallback.
 
 ## What arrives in Amplitude
 
@@ -276,7 +276,7 @@ In Live Events, within a few minutes:
 
 - Managed Agents: Session ID is the Managed Agents session id, the same on both turns. Messages API: each request has its own Session ID.
 - User ID is the product-analytics user, not `unknown`.
-- Managed Agents: Agent ID is the Anthropic agent id from the turn.
+- Managed Agents: Agent ID is the Anthropic agent id on the turn's User Message and AI Response. Messages API: Agent ID is `claude-platform`.
 - With Full content, the turn shows User Message and AI Response text, and a tool use shows a Tool Call name and arguments. With Metadata only, the turn is an `[Agent] Span`, and the model, token counts, and tool name still arrive.
 - Token counts are on the AI Response for a Messages API request, and on the model request's `[Agent] Span` for a Managed Agents turn.
 - Nothing appears twice. A doubled AI Response means the request is also exported another way.
