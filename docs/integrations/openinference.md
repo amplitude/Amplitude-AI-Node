@@ -145,7 +145,7 @@ Import `Agent`, `OpenAIChatGenerator`, and `Tool` before `HaystackInstrumentor()
 
 ### Google GenAI SDK
 
-`GoogleGenAIInstrumentor().instrument()` before `client.models.generate_content`. This is the Gemini Developer API instrumentor, not the [Google ADK](./google-adk.md) guide. Automatic function calling ran inside the SDK. The capture has two `GenerateContent` spans and no TOOL span, so there is no `[Agent] Tool Call`. The reply text is on `llm.output_messages`.
+`GoogleGenAIInstrumentor().instrument()` before `client.models.generate_content`. This is the Gemini Developer API instrumentor, not the [Google ADK](./google-adk.md) guide. Automatic function calling ran inside the SDK. The capture has two `GenerateContent` spans and no TOOL span, so there is no `[Agent] Tool Call`. The reply text is on `llm.output_messages`. The OpenTelemetry instrumentor for the same SDK, `opentelemetry-instrumentation-google-genai`, does emit a tool span for automatic function calling; see [google-genai.md](./google-genai.md). Use one instrumentor, not both.
 
 ### AutoGen AgentChat
 

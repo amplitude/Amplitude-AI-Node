@@ -1,5 +1,5 @@
 {
-  "description": "Agent platforms, LLM tracing tools, agent frameworks, and data warehouses whose conversations can be ingested into Amplitude Agent Analytics without the SDK.",
+  "description": "Agent platforms, LLM tracing tools, agent frameworks, model providers, and data warehouses whose conversations can be ingested into Amplitude Agent Analytics without the SDK.",
   "index": {
     "url": "https://github.com/amplitude/Amplitude-AI-Node/blob/main/docs/integrations/README.md",
     "raw_url": "https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/README.md"
@@ -390,6 +390,37 @@
       "raw_url": "https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/amazon-bedrock-agentcore.md",
       "ingestion_paths": ["otlp"],
       "last_verified": "2026-10-27"
+    }
+  ],
+  "providers": [
+    {
+      "id": "claude-platform",
+      "name": "Claude Platform",
+      "category": "model_provider",
+      "products": ["Messages API", "Claude Managed Agents"],
+      "sdk": "hosted",
+      "pinned_version": "telemetry-destinations-2026-08-11",
+      "url": "https://github.com/amplitude/Amplitude-AI-Node/blob/main/docs/integrations/claude-platform.md",
+      "raw_url": "https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/claude-platform.md",
+      "extraction_methods": ["console_otlp_destination"],
+      "ingestion_paths": ["otlp"],
+      "vendor_format_source": "vendor_public_docs_2026_12",
+      "native_alternative": "wrap(new Anthropic(), ai)",
+      "last_verified": "pending_live_capture"
+    },
+    {
+      "id": "google-genai",
+      "name": "Google Gen AI SDK",
+      "category": "model_provider",
+      "sdk": "python",
+      "pinned_version": "opentelemetry-instrumentation-google-genai==1.3b0",
+      "url": "https://github.com/amplitude/Amplitude-AI-Node/blob/main/docs/integrations/google-genai.md",
+      "raw_url": "https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/google-genai.md",
+      "extraction_methods": ["otel_instrumentor"],
+      "ingestion_paths": ["otlp"],
+      "vendor_format_source": "instrumentor_source_1_3b0",
+      "native_alternative": "wrap(genai.Client(), amplitude=ai)",
+      "last_verified": "2026-12-07"
     }
   ],
   "privacy": {
