@@ -432,6 +432,8 @@ s.trackRunCost(runCostUsd, inputTokens, outputTokens, modelName, 'openai', {
 
 **Use this pattern when LLM calls happen server-side** — Anthropic Managed Agents, OpenAI Assistants API, agent-as-a-service platforms, or LLM gateways where you poll for results rather than calling `messages.create` directly. Provider wrappers have nothing to intercept in this architecture; use manual tracking instead.
 
+**Claude Managed Agents without code:** the Claude API can send each session's turns, tool uses, and per-model-request token counts to Amplitude from a Custom OTLP destination in the Claude Console. Follow [`docs/integrations/claude-platform.md`](docs/integrations/claude-platform.md). Use it or the manual tracking below for a given workspace, not both: Amplitude does not join the two, so each turn would be recorded twice.
+
 **Privacy / content mode:** For managed agents, use `contentMode: 'full'` with `redactPii: true`. The managed API already stores message content server-side, so `metadata_only` offers no additional privacy benefit — but PII redaction remains valuable.
 
 **Track user messages** sent to the managed agent:
@@ -1370,7 +1372,7 @@ OpenAI-compatible gateways and OTEL partners that `@amplitude/ai` already suppor
 | **SDK-through** | Your app constructs an OpenAI-compatible client (or uses an `@amplitude/ai` provider wrapper) | Full `[Agent]` taxonomy, sessions, tools, scores, cache-aware cost when the **canonical** model id is known |
 | **Gateway-only (OTLP)** | The gateway emits GenAI spans and you cannot instrument the app | Model / tokens / cost / latency when the exporter maps spans; thinner coverage than SDK-through |
 
-Prefer **SDK-through** whenever you control the call site. Use gateway-only OTLP as a bridge for partners that already export GenAI spans (LiteLLM) or as a future OpenRouter webhook path. Python Strands exports native OTLP/HTTP: read `node_modules/@amplitude/ai/docs/integrations/strands.md`. Google ADK, the Vercel AI SDK, Pydantic AI, Mastra, the Microsoft Agent Framework, OpenInference, and Amazon Bedrock AgentCore do the same: `google-adk.md`, `vercel-ai-sdk.md`, `pydantic-ai.md`, `mastra.md`, `microsoft-agent-framework.md`, `openinference.md`, and `amazon-bedrock-agentcore.md` in that directory. When the app already runs this SDK, `AmplitudeAgentExporter` / `enableOtel()` can map those spans in process.
+Prefer **SDK-through** whenever you control the call site. Use gateway-only OTLP as a bridge for partners that already export GenAI spans (LiteLLM) or as a future OpenRouter webhook path. Python Strands exports native OTLP/HTTP: read `node_modules/@amplitude/ai/docs/integrations/strands.md`. Google ADK, the Vercel AI SDK, Pydantic AI, Mastra, the Microsoft Agent Framework, OpenInference, and Amazon Bedrock AgentCore do the same: `google-adk.md`, `vercel-ai-sdk.md`, `pydantic-ai.md`, `mastra.md`, `microsoft-agent-framework.md`, `openinference.md`, and `amazon-bedrock-agentcore.md` in that directory. When the app already runs this SDK, `AmplitudeAgentExporter` / `enableOtel()` can map those spans in process. Two model providers export spans too: the Claude API sends Messages API and Claude Managed Agents traces from a Claude Console destination (`claude-platform.md`), and the Python Google Gen AI SDK exports through `opentelemetry-instrumentation-google-genai` (`google-genai.md`). When your code makes the call, the provider wrapper (`wrap()`) records the same turns with cost; use one path per call, not both.
 
 ### Recipes and partner notes
 
@@ -1520,6 +1522,7 @@ export default {
   ```
 - **Latency measurement** — track wall-clock time between `session.status_running` and the event's `processed_at`, not poll round-trip
 - **Cost/token limitation** — `events.list()` does NOT include `usage` or token counts. Cost tracking requires the Anthropic Admin API (separate endpoint)
+- **Console OTLP alternative** — a Custom OTLP destination in the Claude Console sends the session's turns, tool uses, and token counts for each model request, with no polling code (no cost). See `docs/integrations/claude-platform.md`. Pick it or manual tracking for a workspace, never both
 - See Step 3f and `examples/anthropic-managed-agents-example.ts` for the basic pattern
 
 ### Claude Agent SDK

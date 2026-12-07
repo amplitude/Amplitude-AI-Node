@@ -82,6 +82,8 @@ Codex auto-reads this `AGENTS.md` file for context.
 - Agent runs on Microsoft Agent Framework: export native OTLP by following `docs/integrations/microsoft-agent-framework.md`. Scrub content before export with `docs/integrations/privacy.md`. When the app already runs this SDK, `AmplitudeAgentExporter` / `enableOtel()` can map spans in process.
 - Agent runs on OpenInference: export native OTLP by following `docs/integrations/openinference.md`. Scrub content before export with `docs/integrations/privacy.md`. When the app already runs this SDK, `AmplitudeAgentExporter` / `enableOtel()` can map spans in process.
 - Agent runs on Amazon Bedrock AgentCore: export native OTLP by following `docs/integrations/amazon-bedrock-agentcore.md`. Scrub content before export with `docs/integrations/privacy.md`. When the app already runs this SDK, `AmplitudeAgentExporter` / `enableOtel()` can map spans in process.
+- Model calls go through Claude Platform (Messages API, Claude Managed Agents) and you want them without the SDK: add a Custom OTLP destination in the provider console (no code in the agent) by following `docs/integrations/claude-platform.md`. When your code makes the call, `wrap(new Anthropic(), ai)` records the same turns, with cost, in process; send each call one way, never both.
+- Model calls go through Google Gen AI SDK and you want them without the SDK: export the OpenTelemetry instrumentor's spans over native OTLP by following `docs/integrations/google-genai.md`. When your code makes the call, `wrap(genai.Client(), amplitude=ai)` records the same turns, with cost, in process; send each call one way, never both.
 
 ## MCP Surface
 
@@ -161,7 +163,7 @@ Fetch the public guide for the job. These URLs track `main`.
 
 - Node app: fetch `https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/amplitude-ai.md` and follow it, then install `@amplitude/ai` as that guide says.
 - Python app: `python3 -m pip install amplitude-ai`, then run `amplitude-ai --print-guide`.
-- Hosted platform, Cursor Agent SDK, tracing tool, warehouse, gateway, or AWS Strands: start at `https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/README.md` and follow the linked page, including privacy.
+- Hosted platform, Cursor Agent SDK, tracing tool, warehouse, gateway, model provider OTLP export, or AWS Strands: start at `https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/README.md` and follow the linked page, including privacy.
 - `amplitude-ai.md` — **Start here** once the package is installed. Complete 4-phase instrumentation workflow + API reference. The installed copy is `node_modules/@amplitude/ai/amplitude-ai.md`.
 - `llms-full.txt` — Extended API reference with MCP tools and patterns
 - `docs/integrations/cursor-agent-sdk.md` — Cursor Agent SDK live sessions over the HTTP API, from a hook (no SDK)
@@ -196,6 +198,8 @@ Fetch the public guide for the job. These URLs track `main`.
 - `docs/integrations/microsoft-agent-framework.md` — Microsoft Agent Framework native OTLP export
 - `docs/integrations/openinference.md` — OpenInference native OTLP export
 - `docs/integrations/amazon-bedrock-agentcore.md` — Amazon Bedrock AgentCore native OTLP export
+- `docs/integrations/claude-platform.md` — Claude Platform traces from a console OTLP destination (no SDK)
+- `docs/integrations/google-genai.md` — Google Gen AI SDK native OTLP export from its OpenTelemetry instrumentor
 - `docs/integrations/privacy.md` — Client-side scrubbing for HTTP, OTLP, Batch, S3, and warehouse paths that do not run the SDK
 
 ## Event Schema (names)

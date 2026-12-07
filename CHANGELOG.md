@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Claude Platform guide.** [docs/integrations/claude-platform.md](docs/integrations/claude-platform.md) sends Messages API and Claude Managed Agents traces from a Custom OTLP destination in the Claude Console to Amplitude: endpoint `https://api.amplitude.com/otlp` (EU `https://api.eu.amplitude.com/otlp`) without `/v1/traces`, `Authorization: Bearer <project API key>`, the content mode, and workspaces. End users come from a `baggage: user.id=<id>` header on each request, with Python and TypeScript snippets. It covers how Amplitude maps the spans (Managed Agents sessions by `anthropic.session.id`, one session per Messages API request), that the Console's **Test** span is dropped, that these spans carry no cost, and why the same requests must not also be exported through the SDK.
+- **Google Gen AI SDK guide.** [docs/integrations/google-genai.md](docs/integrations/google-genai.md) exports `opentelemetry-instrumentation-google-genai` 1.3b0 spans from `google-genai` 2.34.0 to Amplitude's OTLP endpoint, with `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=SPAN_ONLY` and a span processor that sets `gen_ai.conversation.id`, `user.id`, and `gen_ai.agent.id`. The instrumentor supports `google-genai` below 3 only.
+- Both guides are listed under a new `providers` section of `manifest.json`, the integrations README, `AGENTS.md`, `llms.txt`, the root README, and `amplitude-ai.md`, and each names the SDK wrapper (`wrap()`) as the in-process alternative. No new SDK API.
+
+### Fixed
+- **`google-adk.md` named the wrong guide for the Google Gen AI instrumentor.** It said `opentelemetry-instrumentation-google-genai` was covered by the OpenInference guide. That guide covers OpenInference's `openinference-instrumentation-google-genai`; the OpenTelemetry instrumentor is now [google-genai.md](docs/integrations/google-genai.md).
+
 ## 0.35.1
 
 ### Fixed

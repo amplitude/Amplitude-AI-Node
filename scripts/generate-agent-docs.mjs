@@ -36,6 +36,22 @@ const hostedPlatforms = platforms.filter((p) => p.category === 'hosted_agent_pla
 const tracingTools = platforms.filter((p) => p.category === 'tracing_tool');
 const warehouses = integrations.warehouses;
 const frameworks = integrations.frameworks ?? [];
+const providers = integrations.providers ?? [];
+const providerRoutes = {
+  console_otlp_destination: {
+    decision: 'add a Custom OTLP destination in the provider console (no code in the agent)',
+    label: 'traces from a console OTLP destination (no SDK)',
+  },
+  otel_instrumentor: {
+    decision: "export the OpenTelemetry instrumentor's spans over native OTLP",
+    label: 'native OTLP export from its OpenTelemetry instrumentor',
+  },
+};
+const providerRoute = (p) => {
+  const route = providerRoutes[p.extraction_methods?.[0]];
+  if (!route) throw new Error(`manifest provider ${p.id} has no known extraction method`);
+  return route;
+};
 const codingAgents = integrations.coding_agents ?? { harnesses: [], recipes: [] };
 const platformGuideLabel = (p) =>
   p.category === 'tracing_tool'
@@ -159,6 +175,7 @@ ${protocols.map((p) => `- Users reach your agent through their own personal agen
 - Requests go through an inference router or AI gateway (Fireworks, OpenRouter, LiteLLM, Requesty): follow \`docs/integrations/routers.md\` for the base URL, the \`context: { ingestion_path: 'gateway', gateway: '...' }\` tag, the routed model ID rule, and pricing; the per-request identity contract is \`docs/integrations/analytics-metadata.schema.json\`.
 - Agent runs on AWS Strands (Python): export native OTLP by following \`docs/integrations/strands.md\`. Scrub content before export with \`docs/integrations/privacy.md\`. When the app already runs this SDK, \`AmplitudeAgentExporter\` / \`enableOtel()\` can map spans in process.
 ${frameworks.filter((f) => f.id !== 'strands').map((f) => `- Agent runs on ${f.name}: export native OTLP by following \`docs/integrations/${f.id}.md\`. Scrub content before export with \`docs/integrations/privacy.md\`. When the app already runs this SDK, \`AmplitudeAgentExporter\` / \`enableOtel()\` can map spans in process.`).join('\n')}
+${providers.map((p) => `- Model calls go through ${p.name}${p.products ? ` (${p.products.join(', ')})` : ''} and you want them without the SDK: ${providerRoute(p).decision} by following \`docs/integrations/${p.id}.md\`. When your code makes the call, \`${p.native_alternative}\` records the same turns, with cost, in process; send each call one way, never both.`).join('\n')}
 
 ## MCP Surface
 
@@ -228,7 +245,7 @@ Fetch the public guide for the job. These URLs track \`main\`.
 
 - Node app: fetch \`${releaseRawPrefix}amplitude-ai.md\` and follow it, then install \`${packageJson.name}\` as that guide says.
 - Python app: \`python3 -m pip install amplitude-ai\`, then run \`amplitude-ai --print-guide\`.
-- Hosted platform, ${runtimes.map((r) => `${r.name}, `).join('')}tracing tool, warehouse, gateway, or AWS Strands: start at \`${releaseRawPrefix}docs/integrations/README.md\` and follow the linked page, including privacy.
+- Hosted platform, ${runtimes.map((r) => `${r.name}, `).join('')}tracing tool, warehouse, gateway, model provider OTLP export, or AWS Strands: start at \`${releaseRawPrefix}docs/integrations/README.md\` and follow the linked page, including privacy.
 - \`amplitude-ai.md\` — **Start here** once the package is installed. Complete 4-phase instrumentation workflow + API reference. The installed copy is \`node_modules/@amplitude/ai/amplitude-ai.md\`.
 - \`llms-full.txt\` — Extended API reference with MCP tools and patterns
 ${runtimes.map((r) => `- \`docs/integrations/${r.id}.md\` — ${r.name} live sessions over the HTTP API, from a hook (no SDK)`).join('\n')}
@@ -240,6 +257,7 @@ ${codingAgents.recipes.map((r) => `- \`docs/integrations/recipes/${r.id}.md\` �
 - \`docs/integrations/routers.md\` — Inference routers and AI gateways: SDK wrap, router-exported OTLP spans, or HTTP API
 - \`docs/integrations/strands.md\` — AWS Strands (Python) native OTLP export
 ${frameworks.filter((f) => f.id !== 'strands').map((f) => `- \`docs/integrations/${f.id}.md\` — ${f.name} native OTLP export`).join('\n')}
+${providers.map((p) => `- \`docs/integrations/${p.id}.md\` — ${p.name} ${providerRoute(p).label}`).join('\n')}
 - \`docs/integrations/privacy.md\` — Client-side scrubbing for HTTP, OTLP, Batch, S3, and warehouse paths that do not run the SDK
 
 ## Event Schema (names)
@@ -274,6 +292,7 @@ ${codingAgents.harnesses.map((h) => `${h.id}=${h.raw_url}`).join('\n')}
 ${codingAgents.recipes.map((r) => `${r.id}=${r.raw_url}`).join('\n')}
 routers=${integrations.routers.raw_url}
 ${frameworks.map((f) => `${f.id}=${f.raw_url}`).join('\n')}
+${providers.map((p) => `${p.id}=${p.raw_url}`).join('\n')}
 privacy=${integrations.privacy.raw_url}
 ${integrations.schemas.map((s) => `${s.id}-schema=${s.raw_url}`).join('\n')}
 ${integrations.tools.map((t) => `${t.id}=${t.raw_url}`).join('\n')}

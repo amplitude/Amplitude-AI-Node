@@ -1,6 +1,6 @@
 # Agent platforms, tracing tools, and warehouses + Amplitude Agent Analytics
 
-**Amplitude Agent Analytics can ingest agent conversations from hosted agent platforms, the Cursor Agent SDK, LLM tracing tools, agent frameworks that emit OpenTelemetry, and data warehouses, with no SDK required.**
+**Amplitude Agent Analytics can ingest agent conversations from hosted agent platforms, the Cursor Agent SDK, LLM tracing tools, agent frameworks and model providers that emit OpenTelemetry, and data warehouses, with no SDK required.**
 
 If you do not run the Amplitude AI SDK in your agent code, you can still get your conversations into Agent Analytics: a small forwarder in your infrastructure reads each finished conversation from where it already lives, turns it into `[Agent]` events, and posts them to Amplitude. Each guide below is a complete recipe for one source, written for both engineers and coding agents: hand a coding agent the page URL and it can build the integration.
 
@@ -79,6 +79,15 @@ The agent runs in your own code and already exports OpenTelemetry GenAI spans. S
 
 Scrub content before it leaves your infrastructure. Amplitude does not scrub after receipt. The shared contract for HTTP, OTLP, Batch, S3, and warehouse imports is [privacy.md](./privacy.md).
 
+## Model providers
+
+The model provider, or its OpenTelemetry instrumentor, emits GenAI spans for each call. Send those spans to Amplitude's OTLP endpoint. When your code makes the call, the SDK wrapper in the last column records the same turns in process, with cost. Use one path for a given call, not both.
+
+| Provider | Guide | How conversations are extracted | SDK alternative | Last verified |
+|---|---|---|---|---|
+| Claude Platform (Messages API, Claude Managed Agents) | [claude-platform.md](./claude-platform.md) | Custom OTLP destination in the Claude Console. Anthropic sends the API's spans; no code in the agent | `wrap(new Anthropic(), ai)` for Messages API calls | Pending live capture |
+| Google Gen AI SDK (Python) | [google-genai.md](./google-genai.md) | `opentelemetry-instrumentation-google-genai` 1.3b0 with `google-genai` 2.34.0, native OTLP/HTTP | `wrap(genai.Client(), amplitude=ai)` (Python), `wrap(new GoogleGenAI(...), ai)` (Node) | Pending live capture |
+
 ## Inference routers and AI gateways
 
 Requests go through a router or gateway that picks the model. Wrap the client with the SDK, have the router export OpenTelemetry GenAI spans with the identity your application passes on each request, or post events over the HTTP API. See [routers.md](./routers.md) and the identity contract in [analytics-metadata.schema.json](./analytics-metadata.schema.json).
@@ -143,6 +152,8 @@ These URLs track `main`. Fetch the raw page for the source and follow "Part 2: C
 - Microsoft Agent Framework: `https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/microsoft-agent-framework.md`
 - OpenInference: `https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/openinference.md`
 - Amazon Bedrock AgentCore: `https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/amazon-bedrock-agentcore.md`
+- Claude Platform: `https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/claude-platform.md`
+- Google Gen AI SDK: `https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/google-genai.md`
 - Strands privacy setup: `https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/strands-privacy.md`
 - Privacy (non-SDK paths): `https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/privacy.md`
 
