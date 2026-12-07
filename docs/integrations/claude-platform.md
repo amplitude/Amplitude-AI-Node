@@ -109,7 +109,7 @@ On Managed Agents, send the header on `sessions.create` when it has `initial_eve
 
 **Managed Agents.** Amplitude uses `anthropic.session.id` as `[Agent] Session ID` for these spans, so one Managed Agents session is one Amplitude session across all of its threads and traces. When a span's `gen_ai.conversation.id` (the session thread) differs from the session id, Amplitude keeps it on the event as `gen_ai.conversation.id`. Each `anthropic.session.turn` span carries the Anthropic agent's id in `gen_ai.agent.id`, which becomes `[Agent] Agent ID`. Model-request and tool spans carry no agent id.
 
-**Messages API.** The API's spans for a Messages API request have no session or conversation id, and the API copies only `user.id` from baggage. Amplitude falls back to the trace id, so each request is its own single-turn session. Messages API spans also carry no agent id, so Amplitude uses the resource `service.name`, `claude-platform`, as `[Agent] Agent ID`. Managed Agents model request and tool spans without `gen_ai.agent.id` get the same fallback.
+**Messages API.** The API's spans for a Messages API request have no session or conversation id, and the API copies only `user.id` from baggage. Amplitude falls back to the trace id, so each request is its own single-turn session. Messages API spans also carry no agent id, so Amplitude uses the resource `service.name`, `claude-platform`, as `[Agent] Agent ID`. Managed Agents model request and tool spans carry no `gen_ai.agent.id` and can arrive before their turn, so Amplitude gives them `project-<project ID>`. The session's agent becomes the turn's `gen_ai.agent.id` once the turn arrives; those events keep the placeholder as their own `[Agent] Agent ID`.
 
 ## What arrives in Amplitude
 
