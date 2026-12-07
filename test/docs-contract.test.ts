@@ -1670,6 +1670,7 @@ describe('forwarder core and adapters', () => {
     ['microsoft-agent-framework.md', 'agent-framework-core==1.23.0', 'chat'],
     ['openinference.md', 'agno==3.1.11', 'chat'],
     ['amazon-bedrock-agentcore.md', 'http/protobuf', 'chat'],
+    ['google-genai.md', 'opentelemetry-instrumentation-google-genai==1.3b0', 'generate_content'],
   ])('validates the %s OTLP example and shared conversation identity', (file, pin, operation) => {
     const page = readPage(file);
     expect(page).not.toContain(CORE_START);
@@ -1703,5 +1704,107 @@ describe('forwarder core and adapters', () => {
     expect(model?.get('gen_ai.output.messages')).toContain('It arrives Thursday.');
     expect(tool?.get('gen_ai.tool.name')).toBe('lookup_order');
     expect(tool?.get('gen_ai.tool.call.arguments')).toContain('A1');
+  });
+
+  it('lists the model provider guides in manifest.json and the generated agent docs', () => {
+    const manifest = JSON.parse(readPage('manifest.json')) as {
+      frameworks: { id: string }[];
+      providers: {
+        id: string;
+        category: string;
+        url: string;
+        raw_url: string;
+        pinned_version: string;
+        ingestion_paths: string[];
+        extraction_methods: string[];
+        native_alternative: string;
+        last_verified: string;
+      }[];
+    };
+    expect(manifest.providers.map((p) => p.id)).toEqual(['claude-platform', 'google-genai']);
+    expect(manifest.frameworks.map((f) => f.id)).not.toContain('google-genai');
+    const root = resolve(__dirname, '..');
+    const agentsMd = readFileSync(join(root, 'AGENTS.md'), 'utf8');
+    const llmsTxt = readFileSync(join(root, 'llms.txt'), 'utf8');
+    const readme = readPage('README.md');
+    for (const provider of manifest.providers) {
+      expect(provider.category).toBe('model_provider');
+      expect(provider.ingestion_paths).toEqual(['otlp']);
+      expect(provider.url.endsWith(`/docs/integrations/${provider.id}.md`)).toBe(true);
+      expect(provider.raw_url).toBe(`${RELEASE_RAW_PREFIX}${provider.id}.md`);
+      const page = readPage(`${provider.id}.md`);
+      expect(page).toContain(provider.pinned_version);
+      expect(page).toContain(
+        provider.last_verified === 'pending_live_capture'
+          ? 'Last verified: pending live capture'
+          : `Last verified: ${provider.last_verified}`,
+      );
+      expect(page).toContain('## When you control the call site');
+      expect(agentsMd).toContain(`docs/integrations/${provider.id}.md`);
+      expect(agentsMd).toContain(provider.native_alternative);
+      expect(llmsTxt).toContain(`${provider.id}=${provider.raw_url}`);
+      expect(readme).toContain(`(./${provider.id}.md)`);
+      expect(readme).toContain(provider.raw_url);
+    }
+  });
+
+  it('documents the Claude Console destination and the rules Amplitude applies to its spans', () => {
+    const page = readPage('claude-platform.md');
+    expect(page).not.toContain(CORE_START);
+    expect(page).toContain('`https://api.amplitude.com/otlp`');
+    expect(page).toContain('`https://api.eu.amplitude.com/otlp`');
+    expect(page).toContain("Don't add `/v1/traces`");
+    expect(page).not.toMatch(/OTLP endpoint URL\*\* \| `https:\/\/api(\.eu)?\.amplitude\.com\/otlp\/v1/);
+    expect(page).toContain('`Bearer <project API key>`');
+    expect(page).toContain('baggage: user.id=<id>');
+    expect(page).toContain('`anthropic.test`');
+    expect(page).toContain('`[Agent] Cost USD` stays empty');
+    expect(page).toContain('## Send each request one way');
+    expect(page).toContain('[Agent] Session End` is optional and recommended');
+    expect(page).toContain('30 minutes');
+    expect(page).toContain('does not read an idle-timeout attribute');
+    expect(page).not.toMatch(/gen_ai\.[a-z0-9_.]*idle|amplitude\.idle/i);
+
+    const fixture = JSON.parse(
+      extractFencedBlockAfter(page, '### Example: one turn, one model request, and one tool use', 'json'),
+    ) as OtlpExport & { resourceSpans: { scopeSpans: { scope?: { name?: string }; spans: { name?: string }[] }[] }[] };
+    const resource = fixture.resourceSpans[0];
+    const scope = resource?.scopeSpans[0];
+    expect(otlpAttributes({ resourceSpans: [{ resource: resource?.resource, scopeSpans: [] }] }).get('service.name')).toBe(
+      'claude-platform',
+    );
+    expect(scope?.scope?.name).toBe('com.anthropic.claude-platform');
+    const spans = (scope?.spans ?? []) as (OtlpExport['resourceSpans'][number]['scopeSpans'][number]['spans'][number] & {
+      name?: string;
+    })[];
+    expect(spans.map((span) => span.name)).toEqual([
+      'anthropic.session.turn',
+      'anthropic.model_request',
+      'anthropic.tool_use lookup_order',
+    ]);
+    const attributes = spans.map((span) => {
+      const attrs = new Map<string, string | undefined>();
+      for (const { key, value } of span.attributes ?? []) attrs.set(key, value.stringValue ?? value.intValue);
+      return attrs;
+    });
+    for (const attrs of attributes) {
+      expect(attrs.get('gen_ai.provider.name')).toBe('anthropic');
+      expect(attrs.get('anthropic.session.id')).toBe('session_1');
+      expect(attrs.get('user.id')).toBe('user_12345');
+    }
+    const [turn, model, tool] = attributes;
+    expect(turn?.get('gen_ai.operation.name')).toBe('invoke_agent');
+    expect(turn?.get('gen_ai.agent.id')).toBeTruthy();
+    expect(turn?.get('gen_ai.input.messages')).toContain('Where is order A1?');
+    expect(turn?.get('gen_ai.output.messages')).toContain('It arrives Thursday.');
+    expect(JSON.parse(turn?.get('gen_ai.input.messages') ?? '')[0].parts[0].type).toBe('text');
+    expect(model?.get('gen_ai.operation.name')).toBe('chat');
+    expect(model?.get('gen_ai.usage.input_tokens')).toBe('20');
+    expect(model?.get('gen_ai.usage.output_tokens')).toBe('8');
+    expect(tool?.get('gen_ai.operation.name')).toBe('execute_tool');
+    expect(tool?.get('gen_ai.tool.name')).toBe('lookup_order');
+    expect(tool?.get('gen_ai.tool.call.arguments')).toContain('A1');
+    expect(tool?.get('anthropic.tool_result.content')).toContain('shipped');
+    for (const attrs of attributes) expect(attrs.has('gen_ai.usage.cost')).toBe(false);
   });
 });
