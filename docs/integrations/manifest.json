@@ -420,7 +420,7 @@
       "ingestion_paths": ["otlp"],
       "vendor_format_source": "instrumentor_source_1_3b0",
       "native_alternative": "wrap(genai.Client(), amplitude=ai)",
-      "last_verified": "pending_live_capture"
+      "last_verified": "2026-12-07"
     }
   ],
   "privacy": {

@@ -2,9 +2,9 @@
 
 **The OpenTelemetry instrumentor for the Python Google Gen AI SDK, `opentelemetry-instrumentation-google-genai`, emits OpenTelemetry GenAI spans for Gemini Developer API and Vertex AI calls. Point the exporter at Amplitude. No Amplitude SDK is required in the agent process.**
 
-Last verified: pending live capture. Pinned to `opentelemetry-instrumentation-google-genai==1.3b0` with `google-genai==2.34.0`.
+Last verified: 2026-12-07, against `opentelemetry-instrumentation-google-genai==1.3b0` with `google-genai==2.34.0`. The capture ran this page's setup against a local stand-in for the Gemini and Vertex AI REST APIs, exported OTLP/HTTP protobuf, and ran the spans through Amplitude's OTLP translator.
 
-**Provenance.** Environment variables, span names, and attribute names come from the source of `opentelemetry-instrumentation-google-genai` 1.3b0 and `opentelemetry-util-genai` 1.3b0. They were confirmed by an offline capture on 2026-12-07: `google-genai` 2.34.0 called a local stand-in for the Gemini REST API, spans went to an in-memory exporter, and an `OTLPSpanExporter` sent the same spans to a local OTLP/HTTP receiver. The capture has not yet been ingested by Amplitude; Live Events confirms it.
+**Provenance.** Environment variables, span names, and attribute names come from the source of `opentelemetry-instrumentation-google-genai` 1.3b0 and `opentelemetry-util-genai` 1.3b0, and from that capture: `models.generate_content` with and without automatic function calling, a two-turn chat with a tool, Vertex AI, and `NO_CONTENT`.
 
 Amplitude reads the span attributes below and turns one conversation into `[Agent] User Message`, `[Agent] Tool Call`, and `[Agent] AI Response` events joined to the same session and user as the rest of product analytics. Scrub content before it leaves your infrastructure. See [privacy.md](./privacy.md). Amplitude does not scrub after receipt.
 
@@ -33,17 +33,18 @@ EU data residency: `https://api.eu.amplitude.com/otlp/v1/traces`.
 
 `%20` is the space inside the header value (`Bearer <key>`). Leave `Authorization=` as written. Do not percent-encode the header name or the `=`.
 
-gRPC is not accepted. Use HTTP with protobuf. Amplitude also accepts OTLP/HTTP JSON. Amplitude does not read OTLP logs.
+gRPC is not accepted. Use HTTP with protobuf. Amplitude also accepts OTLP/HTTP JSON. Amplitude reads message content from span attributes, not from span events, and the Amplitude logs endpoint drops this instrumentor's `gen_ai.client.inference.operation.details` log event.
 
 `OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_latest_experimental` selects the current GenAI conventions (`gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.provider.name`). Version 1.3b0 emits them whether or not the variable is set, and the capture was the same both ways. Keep it set so an older release does not fall back to the legacy attributes.
 
-`SPAN_ONLY` puts prompts and replies on span attributes. `EVENT_ONLY` puts them on OpenTelemetry log events, which Amplitude does not read. `SPAN_AND_EVENT` writes them to both. The default, `NO_CONTENT`, sends no message text. With `NO_CONTENT`, this capture kept the session, user, agent, model, both token counts, and the tool name. The message text, the tool arguments, and the tool result were absent.
+`SPAN_ONLY` puts prompts and replies on span attributes. `EVENT_ONLY` puts them on that log event, which Amplitude drops. `SPAN_AND_EVENT` writes them to both. The default, `NO_CONTENT`, sends no message text. With `NO_CONTENT`, this capture kept the session, user, agent, model, both token counts, and the tool name. The message text, the tool arguments, and the tool result were absent.
 
 ## Identity on every span
 
 The instrumentor does not write `user.id`. It writes `gen_ai.conversation.id` only from an id that an enclosing GenAI invocation puts on the OpenTelemetry context, and plain `client.models.generate_content` calls have none. A span processor sets `gen_ai.conversation.id`, `user.id`, and `gen_ai.agent.id` on every span, including the tool span, before the span is exported.
 
 ```python
+import contextvars
 import os
 
 os.environ["OTEL_SEMCONV_STABILITY_OPT_IN"] = "gen_ai_latest_experimental"
@@ -55,12 +56,18 @@ from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
+conversation_id = contextvars.ContextVar("conversation_id", default=None)
+user_id = contextvars.ContextVar("user_id", default=None)
+
 class IdentityProcessor(SpanProcessor):
     def on_start(self, span, parent_context=None):
-        if span.is_recording():
-            span.set_attribute("gen_ai.conversation.id", conversation_id)
-            span.set_attribute("user.id", user_id)
-            span.set_attribute("gen_ai.agent.id", "order-support")
+        if not span.is_recording():
+            return
+        span.set_attribute("gen_ai.agent.id", "order-support")
+        if conversation_id.get():
+            span.set_attribute("gen_ai.conversation.id", conversation_id.get())
+        if user_id.get():
+            span.set_attribute("user.id", user_id.get())
 
     def on_end(self, span):
         return None
@@ -83,15 +90,24 @@ GoogleGenAiSdkInstrumentor().instrument()
 
 The class is `GoogleGenAiSdkInstrumentor`. `GoogleGenAIInstrumentor` is the OpenInference class. Register the tracer provider and call `instrument()` before the first `generate_content` call.
 
-`conversation_id` and `user_id` above are per request. In a server, read them from a `contextvars.ContextVar` that the request handler sets, not from module globals. Then keep one conversation id for the whole conversation:
+The request handler sets both context variables before the model call, and keeps one conversation id for the whole conversation:
 
 ```python
 from google import genai
 
+def lookup_order(order_id: str) -> str:
+    """Look up an order's delivery date."""
+    return "Thursday"
+
 client = genai.Client()
-chat = client.chats.create(model="gemini-2.5-flash")
-chat.send_message("Where is order A1?")
-chat.send_message("Thanks. And order B2?")
+
+conversation_id.set("conv_1")
+user_id.set("user_12345")
+client.models.generate_content(
+    model="gemini-2.5-flash",
+    contents="Where is order A1?",
+    config={"tools": [lookup_order]},
+)
 ```
 
 | Attribute | Required value |
@@ -106,14 +122,19 @@ chat.send_message("Thanks. And order B2?")
 
 | Call | Span name | `gen_ai.operation.name` | What this capture showed |
 |---|---|---|---|
-| `models.generate_content`, `models.generate_content_stream`, `chats.send_message` | `generate_content <model>` | `generate_content` | Model, both token counts, `gen_ai.input.messages`, `gen_ai.output.messages`, finish reason |
-| A Python function passed in `tools`, run by automatic function calling | `execute_tool <name>` | `execute_tool` | `gen_ai.tool.name`, `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`, `gen_ai.tool.description` |
+| `models.generate_content`, `models.generate_content_stream` | `generate_content <model>` | `generate_content` | Model, both token counts, `gen_ai.input.messages`, `gen_ai.output.messages`, finish reason |
+| A Python function passed in `tools` to `models.generate_content`, run by automatic function calling | `execute_tool <name>` | `execute_tool` | `gen_ai.tool.name`, `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`, `gen_ai.tool.description` |
+| `chats.send_message` | `generate_content <model>`, one per model request | `generate_content` | One span for the function-call request and one for the final reply. No `execute_tool` span |
 
-Unlike the OpenInference instrumentor, this one wraps the functions that automatic function calling runs, so a tool call becomes `[Agent] Tool Call`. With automatic function calling, one `generate_content` span covers the whole loop: its input is the user message and its output is the final reply, and the model's intermediate function call is not a separate span. A function that your code runs itself, declared with `types.FunctionDeclaration`, has no tool span: the model's call is a `tool_call` part in `gen_ai.output.messages`, and Amplitude records no `[Agent] Tool Call` for it.
+With `models.generate_content`, one `generate_content` span covers the automatic function calling loop: its input is the user message and its output is the final reply. The function it runs is a child `execute_tool` span, which becomes `[Agent] Tool Call`.
+
+With `chats.send_message`, the instrumentor does not wrap the function, so no `[Agent] Tool Call` is recorded. Each model request is its own span: the model's function call is a `tool_call` part in the first span's `gen_ai.output.messages`, and that `[Agent] AI Response` has no text. The same applies to a function that your code runs itself, declared with `types.FunctionDeclaration`.
+
+`google-genai` logs that automatic function calling through `models.generate_content` is not recommended and points to `chats.send_message`. Only the `models.generate_content` path produces a tool span with 1.3b0. Pick the path by which one your agent needs, and expect no `[Agent] Tool Call` events on the chat path.
 
 `gen_ai.provider.name` is `gemini` for the Gemini Developer API and `vertex_ai` when the client uses Vertex AI (`vertexai=True` or `GOOGLE_GENAI_USE_VERTEXAI`).
 
-On the second turn of a chat, `gen_ai.input.messages` holds the first user message, the first reply, and the new user message. Amplitude emits a User Message only for user-role parts after the last assistant message, so the first question is not recorded again.
+When a request carries earlier turns, from `chats.send_message` or from history in `contents`, `gen_ai.input.messages` holds the first user message, the first reply, and the new user message. Amplitude emits a User Message only for user-role parts after the last assistant message, so the first question is not recorded again.
 
 ## What arrives in Amplitude
 
@@ -226,7 +247,7 @@ One model span and one tool span from a single turn, in the shape this capture p
 3. Register the tracer provider with the identity processor, then call `GoogleGenAiSdkInstrumentor().instrument()`, before the first model call. Use `http/protobuf`.
 4. Keep one conversation id for the conversation. That id is `gen_ai.conversation.id`.
 5. Scrub content before export. Follow [privacy.md](./privacy.md).
-6. Run two turns with the same conversation id, one of them calling a tool, and confirm the checklist below.
+6. Run two turns with the same conversation id, one of them a `models.generate_content` call whose function runs by automatic function calling, and confirm the checklist below.
 
 ## Verify in Live Events
 
@@ -237,7 +258,7 @@ In Live Events:
 - Session ID is `gen_ai.conversation.id`, not a trace id.
 - User ID is the product-analytics user, not `unknown`.
 - Agent ID is `gen_ai.agent.id`.
-- The turn shows User Message text, Tool Call name and arguments, and AI Response text. With `NO_CONTENT`, the session, user, agent, model, token counts, and tool name still arrive, and the message text and tool arguments do not.
+- The tool turn shows User Message text, Tool Call name and arguments, and AI Response text. On the `chats.send_message` path there is no Tool Call. With `NO_CONTENT`, the session, user, agent, model, token counts, and tool name still arrive, and the message text and tool arguments do not.
 - The AI Response has the model name and both token counts.
 - The second turn does not duplicate the first user message.
 

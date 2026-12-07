@@ -86,7 +86,7 @@ The model provider, or its OpenTelemetry instrumentor, emits GenAI spans for eac
 | Provider | Guide | How conversations are extracted | SDK alternative | Last verified |
 |---|---|---|---|---|
 | Claude Platform (Messages API, Claude Managed Agents) | [claude-platform.md](./claude-platform.md) | Custom OTLP destination in the Claude Console. Anthropic sends the API's spans; no code in the agent | `wrap(new Anthropic(), ai)` for Messages API calls | Pending live capture |
-| Google Gen AI SDK (Python) | [google-genai.md](./google-genai.md) | `opentelemetry-instrumentation-google-genai` 1.3b0 with `google-genai` 2.34.0, native OTLP/HTTP | `wrap(genai.Client(), amplitude=ai)` (Python), `wrap(new GoogleGenAI(...), ai)` (Node) | Pending live capture |
+| Google Gen AI SDK (Python) | [google-genai.md](./google-genai.md) | `opentelemetry-instrumentation-google-genai` 1.3b0 with `google-genai` 2.34.0, native OTLP/HTTP | `wrap(genai.Client(), amplitude=ai)` (Python), `wrap(new GoogleGenAI(...), ai)` (Node) | 2026-12-07 |
 
 ## Inference routers and AI gateways
 
