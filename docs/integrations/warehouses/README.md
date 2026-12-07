@@ -28,7 +28,6 @@ Raw-conversation queries have two stages. Stage 1 depends on your table. Stage 2
 
 | Your data looks like | Guide | Path |
 |---|---|---|
-| Table containing prebuilt `[Agent]` events | [Quick Start](#quick-start) | SQL import |
 | One row per message: a chat-log table with sender, text, timestamp | [message-rows.md](./message-rows.md) | SQL import |
 | One row per turn: user text and agent response side by side | [turn-rows.md](./turn-rows.md) | SQL import |
 | One row per conversation holding an OpenAI Chat Completions `messages` array | [openai-messages.md](./openai-messages.md) | SQL import |
