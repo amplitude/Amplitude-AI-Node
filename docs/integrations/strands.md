@@ -13,16 +13,16 @@ Strands spans reach Amplitude one of two ways. Pick one per process. Sending the
 | | SDK exporter | Direct OTLP |
 |---|---|---|
 | Setup | The Amplitude AI SDK maps spans in the agent process: `AmplitudeAgentExporter` or `enable_otel()` in Python, `AmplitudeAgentExporter` or `enableOtel()` in Node | Strands' own OTLP exporter sends spans to `https://api.amplitude.com/otlp/v1/traces`. No Amplitude SDK in the process |
-| Session ID | SDK session, then `gen_ai.conversation.id`, then `session.id`, then another span of the same trace | `gen_ai.conversation.id`, then `session.id`, then resource `session.id`. Without one, each trace is its own session |
-| User ID | SDK session, then `enduser.id`, then `user.id`, then another span of the same trace, then the exporter's default user | `enduser.id`, then `user.id`, then resource `user.id` |
-| Agent ID | SDK session, then `gen_ai.agent.id`, then another span of the same trace | `gen_ai.agent.id`, then `service.name` |
+| Session ID | SDK session, then `gen_ai.conversation.id`, then `session.id`, then another span of the same trace | `gen_ai.conversation.id`, then `session.id`, then resource `session.id`, then an ancestor Strands span in the same export request. Without one, each trace is its own session |
+| User ID | SDK session, then `enduser.id`, then `user.id`, then another span of the same trace, then the exporter's default user | `enduser.id`, then `user.id`, then resource `user.id`, then an ancestor Strands span in the same export request |
+| Agent ID | SDK session, then `gen_ai.agent.id`, then another span of the same trace | `gen_ai.agent.id`, then an ancestor Strands span in the same export request, then `service.name` |
 | Environment | SDK session, then `deployment.environment` (span or resource) | `deployment.environment` (resource, then span) |
 | Bedrock application inference profile ARN | Priced with `model_aliases=` (Node: `modelAliases`) | Not priced from the model ID. Send `gen_ai.usage.cost` |
 | Idle timeout | `idle_timeout_minutes=` (Node: `idleTimeoutMinutes`) on the exporter or `enable_otel()` | Not read from spans. See [When the session is ready for enrichment](#when-the-session-is-ready-for-enrichment) |
 
 "SDK session" is the active SDK session on `enable_otel()` / `enableOtel()` and the Python exporter. The Node exporter runs outside request context, so it reads `amplitude.session_id` and `amplitude.user_id` span attributes in that position instead. Each SDK event also records where its session ID came from: `context`, `gen_ai.conversation.id`, `session.id`, `statsig`, or `trace`.
 
-"Another span of the same trace" covers Strands before 1.19, which sets `trace_attributes` on the agent span only. The exporter sees the agent span when it shares an export batch with the model and tool spans; `enable_otel()` / `enableOtel()` records it when it starts. Direct OTLP reads each span on its own, so on those releases set the identity on every span with a span processor, or upgrade.
+"Another span of the same trace" covers Strands before 1.19, which sets `trace_attributes` on the agent span only. The exporter sees the agent span when it shares an export batch with the model and tool spans; `enable_otel()` / `enableOtel()` records it when it starts. Direct OTLP reads it from the nearest ancestor span in the same export request. A span exported before its agent span has no identity on the exporter or direct OTLP, so on those releases set the identity on every span with a span processor, or upgrade.
 
 ## Install
 
@@ -68,7 +68,7 @@ EU data residency: `https://api.eu.amplitude.com/otlp/v1/traces`.
 
 `OTEL_SERVICE_NAME` is the agent name Amplitude uses when a span has no `gen_ai.agent.id`.
 
-`gen_ai_span_attributes_only` puts prompts, completions, and system instructions on span attributes. Without it, Strands records that text as span events. The direct OTLP route does not read span events, so the session, user, model, and token counts still arrive, and the message text does not. Collectors can also transform span events; configure their policy for every exported content location. This flag is required for transcript extraction on the direct OTLP route, not a universal requirement for Collector scrubbing. The SDK exporter reads message and tool content from span events too, under the same content mode and redaction as attribute content.
+`gen_ai_span_attributes_only` puts prompts, completions, and system instructions on span attributes. Without it, Strands records that text as span events, which both routes also read when the attributes are absent. Collectors can also transform span events; configure their policy for every exported content location. The SDK exporter applies the same content mode and redaction to span-event content as to attribute content.
 
 ## Identity on every agent
 
@@ -109,16 +109,16 @@ Cost depends on the route:
 |---|---|---|---|
 | Model invocation | `chat` | One `[Agent] AI Response` per model call, plus one `[Agent] User Message` per request | `[Agent] AI Response`, plus an `[Agent] User Message` for each new user-role message |
 | Tool | `execute_tool` | `[Agent] Tool Call` | `[Agent] Tool Call` |
-| Agent span | `invoke_agent` | Nothing | `[Agent] Span` |
-| Event-loop cycle | `execute_event_loop_cycle`, or none before 1.69 | Nothing | `[Agent] Span` |
+| Agent span | `invoke_agent` | Nothing | `[Agent] Span`, with no token counts |
+| Event-loop cycle | `execute_event_loop_cycle`, or none before 1.69 | Nothing | `[Agent] Span`, with no token counts |
 
-On the SDK route, the agent span is skipped because its token usage repeats the model calls'; counting it too would double session tokens and cost. Message text is a JSON string of `{role, parts: [{type, content}]}`, not `{role, content}`. A `chat` span carries the conversation so far in `gen_ai.input.messages`. Direct OTLP emits a user message only for user-role parts that appear after the last assistant message. The SDK sends the newest user message with text once per trace, so a tool loop's repeated history and tool results sent as role `user` do not add User Messages. On both routes, the first turn's user text is not emitted again on the second turn.
+The agent span's token usage repeats the model calls', so the SDK route skips it and direct OTLP records it without tokens; counting it too would double session tokens and cost. Message text is a JSON string of `{role, parts: [{type, content}]}`, not `{role, content}`. A `chat` span carries the conversation so far in `gen_ai.input.messages`. Direct OTLP emits a user message only for user-role parts that appear after the last assistant message. The SDK sends the newest user message with text once per trace, so a tool loop's repeated history and tool results sent as role `user` do not add User Messages. On both routes, the first turn's user text is not emitted again on the second turn.
 
 Tool spans carry `gen_ai.tool.name`, `gen_ai.tool.call.id`, `gen_ai.tool.call.arguments`, and, on success, `gen_ai.tool.call.result`. Tool output is `[Agent] Tool Output`, not a chat message.
 
 `gen_ai.system_instructions`, when present, is stored as `[Agent] System Prompt` on the AI Response. Scrub it with the other content attributes. It is not covered by a scrubber that only walks `$llm_message`.
 
-Model and both token counts come from `gen_ai.request.model`, `gen_ai.usage.input_tokens`, and `gen_ai.usage.output_tokens`. The SDK also records cache tokens from `gen_ai.usage.cache_read.input_tokens` and `gen_ai.usage.cache_creation.input_tokens`, or from the older `gen_ai.usage.cache_read_input_tokens` and `gen_ai.usage.cache_write_input_tokens` that Strands 1.18 and 1.35 send.
+Model and both token counts come from `gen_ai.request.model`, `gen_ai.usage.input_tokens`, and `gen_ai.usage.output_tokens`. Both routes also record cache tokens from `gen_ai.usage.cache_read.input_tokens` and `gen_ai.usage.cache_creation.input_tokens`, or from the older `gen_ai.usage.cache_read_input_tokens` and `gen_ai.usage.cache_write_input_tokens` that Strands 1.18 and 1.35 send.
 
 A `feature_flag.evaluation` span event, or `feature_flag.key` and `feature_flag.result.variant` attributes, becomes `[Agent] Experiments` (plus the singular `[Agent] Experiment *` properties when one applies), so a chart can be split by arm. When the app already runs the SDK, pass the assignment as `experiments` instead; neither path sends an exposure event.
 
