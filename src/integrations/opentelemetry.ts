@@ -8,20 +8,53 @@
 
 import { randomUUID } from 'node:crypto';
 import type { AmplitudeAI } from '../client.js';
+import { PROP_IDLE_TIMEOUT_MINUTES } from '../core/constants.js';
 import type { PrivacyConfig } from '../core/privacy.js';
 import {
   GENAI_REASONING_OUTPUT_TOKENS,
   GENAI_USAGE_COST,
 } from '../otel/conventions.js';
+import {
+  AGENT_OPERATIONS,
+  MODEL_OPERATIONS,
+  PROP_SESSION_ID_SOURCE,
+  TraceState,
+  USER_ID_ATTR,
+  cacheTokens,
+  deploymentEnvironment,
+  extractAiContent,
+  extractSystemPrompt,
+  extractUserContent,
+  isEventLoopCycle,
+  isStrandsSpan,
+  looksLikeModelCall,
+  pricingModelId,
+  resolveSessionId,
+  toolIo,
+  validateIdleTimeout,
+  warnMissingStrandsSession,
+  withEventContent,
+} from '../otel/genai-spans.js';
 import { claimSpan } from '../otel/span-claims.js';
 import { calculateCost } from '../utils/costs.js';
+
+const TOOL_OPERATIONS: ReadonlySet<string> = new Set(['tool', 'tool_call', 'execute_tool']);
+const EMBEDDING_OPERATIONS: ReadonlySet<string> = new Set(['embedding', 'embeddings']);
+const KNOWN_OPERATIONS: ReadonlySet<string> = new Set([
+  ...MODEL_OPERATIONS,
+  ...AGENT_OPERATIONS,
+  ...TOOL_OPERATIONS,
+  ...EMBEDDING_OPERATIONS,
+]);
 
 export interface ExporterOptions {
   amplitudeAI: AmplitudeAI;
   /**
-   * User ID for spans without an `amplitude.user_id` attribute. When unset,
-   * such spans are sent with an anonymous device ID and session ID derived
-   * from the span's trace ID (one per trace), never a shared constant.
+   * User ID for spans without an `amplitude.user_id`, `enduser.id` or
+   * `user.id` attribute, on the span or another span of its trace in the
+   * same export batch. When unset, such spans are sent with an anonymous
+   * device ID derived from the span's trace ID (one per trace), never a
+   * shared constant.
    */
   defaultUserId?: string;
   privacyConfig?: PrivacyConfig | null;
@@ -32,6 +65,18 @@ export interface ExporterOptions {
   allowedScopes?: ReadonlySet<string> | string[] | null;
   /** Instrumentation scope names to ignore (e.g. `['fastapi', 'sqlalchemy']`). */
   blockedScopes?: ReadonlySet<string> | string[] | null;
+  /**
+   * Maps a model ID the SDK cannot price, such as a Bedrock application
+   * inference profile ARN, to the base model ID used for the cost lookup.
+   * `[Agent] Model Name` keeps the ID on the span.
+   */
+  modelAliases?: Readonly<Record<string, string>> | null;
+  /**
+   * Sets `[Agent] Session Idle Timeout Minutes` on every event: the session
+   * closes after this many idle minutes (`0`-`129600`), or `-1` to close
+   * only on an explicit Session End.
+   */
+  idleTimeoutMinutes?: number | null;
 }
 
 interface OTELSpan {
@@ -45,6 +90,8 @@ interface OTELSpan {
   spanContext?: () => { traceId: string; spanId: string };
   instrumentationScope?: { name?: string };
   instrumentationLibrary?: { name?: string };
+  events?: Array<{ name?: string; attributes?: Record<string, unknown> }>;
+  resource?: { attributes?: Record<string, unknown> };
 }
 
 export class AmplitudeAgentExporter {
@@ -53,6 +100,9 @@ export class AmplitudeAgentExporter {
   private _privacyConfig: PrivacyConfig | null;
   private _allowedScopes: Set<string> | null;
   private _blockedScopes: Set<string>;
+  private _modelAliases: Readonly<Record<string, string>>;
+  private _idleTimeoutMinutes: number | null;
+  private _traceState = new TraceState();
 
   constructor(options: ExporterOptions) {
     this._ai = options.amplitudeAI;
@@ -73,12 +123,23 @@ export class AmplitudeAgentExporter {
           ? options.blockedScopes
           : options.blockedScopes,
     );
+    this._modelAliases = { ...(options.modelAliases ?? {}) };
+    this._idleTimeoutMinutes = validateIdleTimeout(options.idleTimeoutMinutes);
   }
 
   export(
     spans: OTELSpan[],
     resultCallback: (result: { code: number }) => void,
   ): void {
+    // Children end before their parent, so a parent that carries the
+    // conversation and user is seen first only when it shares the batch.
+    for (const span of spans) {
+      try {
+        this._traceState.noteIdentity(span.spanContext?.().traceId, span.attributes ?? {});
+      } catch {
+        // identity is best-effort
+      }
+    }
     for (const span of spans) {
       try {
         if (!this._shouldProcess(span)) continue;
@@ -119,35 +180,81 @@ export class AmplitudeAgentExporter {
   }
 
   private _processSpan(span: OTELSpan): void {
-    const attrs = span.attributes ?? {};
+    const attrs = withEventContent(span, { ...(span.attributes ?? {}) });
     const providerName =
       (attrs['gen_ai.provider.name'] as string | undefined) ??
       (attrs['gen_ai.system'] as string | undefined);
 
     if (!providerName) return; // Not a GenAI span
 
+    const operation = String(
+      attrs['gen_ai.operation.name'] ?? attrs['gen_ai.operation'] ?? '',
+    );
+    const strands = isStrandsSpan(span);
+    const spanCtx = span.spanContext?.();
+    const otelTraceKey = spanCtx?.traceId || null;
+
+    // Cycle spans and spans with no model call carry nothing to emit, and an
+    // agent span's usage repeats its model spans', which already emitted.
+    if (isEventLoopCycle(span, attrs)) return;
+    if (
+      AGENT_OPERATIONS.has(operation) &&
+      (strands || this._traceState.hasModelSpan(otelTraceKey))
+    ) {
+      return;
+    }
+    if (!KNOWN_OPERATIONS.has(operation) && !looksLikeModelCall(attrs)) return;
+
     const startNanos = Number(span.startTimeUnixNano ?? 0);
     const endNanos = Number(span.endTimeUnixNano ?? 0);
     const latencyMs = (endNanos - startNanos) / 1_000_000;
     const isError = span.status?.code === 2;
-    const spanCtx = span.spanContext?.();
     if (!claimSpan(this._ai.amplitude, spanCtx?.traceId, spanCtx?.spanId)) {
       return;
     }
-    const operation =
-      (attrs['gen_ai.operation.name'] as string | undefined) ??
-      (attrs['gen_ai.operation'] as string | undefined);
+    const [inheritedSession, inheritedUser, inheritedAgent] =
+      this._traceState.identity(otelTraceKey);
     // Spans are exported in batches outside any request context, so identity
     // comes from span attributes. Without them, fall back to an anonymous
     // identity scoped to the span's trace rather than a constant shared ID.
     const runKey = spanCtx?.traceId || randomUUID();
     const userId =
-      _normalizeOtelString(attrs['amplitude.user_id']) ?? this._defaultUserId ?? undefined;
+      _normalizeOtelString(attrs['amplitude.user_id']) ??
+      _normalizeOtelString(attrs['enduser.id']) ??
+      _normalizeOtelString(attrs[USER_ID_ATTR]) ??
+      inheritedUser ??
+      this._defaultUserId ??
+      undefined;
     const deviceId =
       _normalizeOtelString(attrs['amplitude.device_id']) ??
       (userId == null ? `otel-${runKey}` : undefined);
-    const sessionId =
-      _normalizeOtelString(attrs['amplitude.session_id']) ?? `otel-${runKey}`;
+    const [resolvedSessionId, sessionSource] = resolveSessionId(
+      _normalizeOtelString(attrs['amplitude.session_id']),
+      attrs,
+      { inherited: inheritedSession },
+    );
+    if (strands && !resolvedSessionId && MODEL_OPERATIONS.has(operation)) {
+      warnMissingStrandsSession(span);
+    }
+    const sessionId = resolvedSessionId ?? `otel-${runKey}`;
+    const agentId =
+      _normalizeOtelString(attrs['gen_ai.agent.id']) ?? inheritedAgent ?? undefined;
+    const env = deploymentEnvironment(span, attrs) ?? undefined;
+    const eventProperties: Record<string, unknown> = {};
+    if (sessionSource) eventProperties[PROP_SESSION_ID_SOURCE] = sessionSource;
+    if (this._idleTimeoutMinutes != null) {
+      eventProperties[PROP_IDLE_TIMEOUT_MINUTES] = this._idleTimeoutMinutes;
+    }
+    const identity = {
+      userId,
+      deviceId,
+      sessionId,
+      traceId: spanCtx?.traceId,
+      agentId,
+      env,
+      eventProperties: Object.keys(eventProperties).length > 0 ? eventProperties : undefined,
+      privacyConfig: this._privacyConfig,
+    };
 
     // Prefer response.model (actual versioned model) over request.model
     const modelName = String(
@@ -156,116 +263,101 @@ export class AmplitudeAgentExporter {
         'unknown',
     );
     const authoritativeCostUsd = _toOtelCost(attrs[GENAI_USAGE_COST]);
+    const inputTokens = _toOtelNumber(attrs['gen_ai.usage.input_tokens']);
+    const outputTokens = _toOtelNumber(attrs['gen_ai.usage.output_tokens']);
+    const isEmbedding = EMBEDDING_OPERATIONS.has(operation);
+    const pricingModel =
+      authoritativeCostUsd == null &&
+      modelName !== 'unknown' &&
+      inputTokens != null &&
+      (outputTokens != null || isEmbedding)
+        ? pricingModelId(modelName, this._modelAliases)
+        : null;
+    const defaultProvider =
+      providerName && providerName !== 'unknown' ? providerName : undefined;
 
-    if (
-      operation === 'tool' ||
-      operation === 'tool_call' ||
-      operation === 'execute_tool'
-    ) {
+    if (TOOL_OPERATIONS.has(operation)) {
+      const [toolInput, toolOutput] = toolIo(span, attrs);
       this._ai.trackToolCall({
-        userId,
-        deviceId,
+        ...identity,
         toolName: String(attrs['gen_ai.tool.name'] ?? span.name ?? 'tool'),
         latencyMs,
         success: !isError,
-        sessionId,
-        traceId: spanCtx?.traceId,
         input:
           attrs['gen_ai.tool.arguments'] ??
           attrs['gen_ai.request.prompt'] ??
+          toolInput ??
           undefined,
-        output: attrs['gen_ai.response.text'] ?? undefined,
+        output: attrs['gen_ai.response.text'] ?? toolOutput ?? undefined,
         errorMessage: isError ? span.status?.message : undefined,
-        privacyConfig: this._privacyConfig,
       });
       return;
     }
 
-    if (operation === 'embedding' || operation === 'embeddings') {
+    if (isEmbedding) {
+      let embeddingCostUsd = authoritativeCostUsd;
+      if (embeddingCostUsd == null && pricingModel != null && pricingModel !== modelName) {
+        try {
+          embeddingCostUsd =
+            calculateCost({
+              modelName: pricingModel,
+              inputTokens: inputTokens ?? 0,
+              outputTokens: 0,
+              defaultProvider,
+            }) ?? undefined;
+        } catch {
+          // cost calculation is best-effort
+        }
+      }
       this._ai.trackEmbedding({
-        userId,
-        deviceId,
+        ...identity,
         model: modelName,
         provider: providerName,
         latencyMs,
-        sessionId,
-        traceId: spanCtx?.traceId,
-        inputTokens: attrs['gen_ai.usage.input_tokens'] as number | undefined,
+        inputTokens,
         dimensions:
           (attrs['gen_ai.embedding.vector_size'] as number | undefined) ??
           (attrs['gen_ai.response.embedding_dimensions'] as
             | number
             | undefined) ??
           (attrs['gen_ai.embeddings.dimension.count'] as number | undefined),
-        totalCostUsd: authoritativeCostUsd,
-        privacyConfig: this._privacyConfig,
+        totalCostUsd: embeddingCostUsd,
       });
       return;
     }
 
-    // Track user messages from gen_ai.input.messages when available
-    const inputMessages = attrs['gen_ai.input.messages'];
-    if (inputMessages != null) {
-      const messages =
-        typeof inputMessages === 'string'
-          ? _tryParseJsonArray(inputMessages)
-          : Array.isArray(inputMessages)
-            ? inputMessages
-            : [];
-      for (const msg of messages) {
-        const m = msg as Record<string, unknown> | undefined;
-        if (
-          m?.role === 'user' &&
-          typeof m.content === 'string' &&
-          m.content.length > 0
-        ) {
-          this._ai.trackUserMessage({
-            userId,
-            deviceId,
-            content: m.content,
-            sessionId,
-            traceId: spanCtx?.traceId,
-            privacyConfig: this._privacyConfig,
-          });
-        }
+    if (MODEL_OPERATIONS.has(operation) || operation === '') {
+      // In a tool loop every model span repeats the history, so a user
+      // message is sent once per trace.
+      this._traceState.markModelSpan(otelTraceKey);
+      const userContent = extractUserContent(attrs);
+      if (userContent && this._traceState.firstUserMessage(otelTraceKey, userContent)) {
+        this._ai.trackUserMessage({ ...identity, content: userContent });
       }
     }
 
-    const inputTokens = _toOtelNumber(attrs['gen_ai.usage.input_tokens']);
-    const outputTokens = _toOtelNumber(attrs['gen_ai.usage.output_tokens']);
     const totalTokens =
       inputTokens != null || outputTokens != null
         ? (inputTokens ?? 0) + (outputTokens ?? 0)
         : undefined;
-    const cacheReadTokens = _toOtelNumber(
-      attrs['gen_ai.usage.cache_read.input_tokens'],
-    );
-    const cacheCreationTokens = _toOtelNumber(
-      attrs['gen_ai.usage.cache_creation.input_tokens'],
-    );
+    const [rawCacheRead, rawCacheCreation] = cacheTokens(attrs);
+    const cacheReadTokens = _toOtelNumber(rawCacheRead);
+    const cacheCreationTokens = _toOtelNumber(rawCacheCreation);
     const reasoningTokens = _toOtelNumber(
       attrs[GENAI_REASONING_OUTPUT_TOKENS],
     );
 
     let costUsd = authoritativeCostUsd;
-    if (
-      costUsd == null &&
-      modelName !== 'unknown' &&
-      inputTokens != null &&
-      outputTokens != null
-    ) {
+    if (costUsd == null && pricingModel != null && outputTokens != null) {
       try {
         const computed = calculateCost({
-          modelName,
-          inputTokens,
+          modelName: pricingModel,
+          inputTokens: inputTokens ?? 0,
           outputTokens,
           reasoningTokens: reasoningTokens ?? 0,
           cacheReadInputTokens: cacheReadTokens ?? 0,
           cacheCreationInputTokens: cacheCreationTokens ?? 0,
-          defaultProvider:
-            providerName && providerName !== 'unknown'
-              ? providerName
-              : undefined,
+          defaultProvider,
         });
         if (computed != null) costUsd = computed;
       } catch {
@@ -274,14 +366,11 @@ export class AmplitudeAgentExporter {
     }
 
     this._ai.trackAiMessage({
-      userId,
-      deviceId,
-      content: String(attrs['gen_ai.response.text'] ?? ''),
-      sessionId,
+      ...identity,
+      content: String(attrs['gen_ai.response.text'] ?? extractAiContent(attrs) ?? ''),
       model: modelName,
       provider: providerName,
       latencyMs,
-      traceId: spanCtx?.traceId,
       inputTokens,
       outputTokens,
       totalTokens,
@@ -294,10 +383,10 @@ export class AmplitudeAgentExporter {
       ),
       isError,
       errorMessage: isError ? span.status?.message : undefined,
+      systemPrompt: extractSystemPrompt(attrs),
       temperature: _toOtelNumber(attrs['gen_ai.request.temperature']),
       maxOutputTokens: _toOtelNumber(attrs['gen_ai.request.max_tokens']),
       topP: _toOtelNumber(attrs['gen_ai.request.top_p']),
-      privacyConfig: this._privacyConfig,
     });
   }
 }
@@ -328,15 +417,6 @@ function _toOtelCost(value: unknown): number | undefined {
   if (typeof value === 'string' && value.trim().length === 0) return undefined;
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined;
-}
-
-function _tryParseJsonArray(value: string): unknown[] {
-  try {
-    const parsed = JSON.parse(value);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
 }
 
 function _normalizeOtelString(value: unknown): string | undefined {

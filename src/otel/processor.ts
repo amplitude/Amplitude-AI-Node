@@ -19,6 +19,7 @@ export interface SpanProcessor {
 
 export interface SpanMapperLike {
   mapAndTrack(span: OtelSpan): void;
+  observeStart?(span: OtelSpan): void;
 }
 
 export class AmplitudeEventSpanProcessor implements SpanProcessor {
@@ -28,8 +29,13 @@ export class AmplitudeEventSpanProcessor implements SpanProcessor {
     this._mapper = mapper;
   }
 
-  onStart(_span: OtelSpan, _parentContext?: unknown): void {
-    // No-op — mapping happens at span end.
+  onStart(span: OtelSpan, _parentContext?: unknown): void {
+    // Mapping happens at span end; identity is noted now.
+    try {
+      this._mapper.observeStart?.(span);
+    } catch (e) {
+      logger.debug(`Failed to observe span start: ${e}`);
+    }
   }
 
   onEnd(span: OtelSpan): void {

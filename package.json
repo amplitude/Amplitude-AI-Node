@@ -1,6 +1,6 @@
 {
   "name": "@amplitude/ai",
-  "version": "0.35.1",
+  "version": "0.36.0",
   "private": false,
   "description": "Amplitude AI SDK - LLM usage tracking for Amplitude Analytics",
   "keywords": [
@@ -86,6 +86,7 @@
     "./openfeature": "./dist/openfeature.js",
     "./otel": "./dist/otel/index.js",
     "./otel/conventions": "./dist/otel/conventions.js",
+    "./otel/genai-spans": "./dist/otel/genai-spans.js",
     "./otel/mapper": "./dist/otel/mapper.js",
     "./otel/processor": "./dist/otel/processor.js",
     "./otel/setup": "./dist/otel/setup.js",
@@ -96,6 +97,7 @@
     "./providers/azure-openai": "./dist/providers/azure-openai.js",
     "./providers/base": "./dist/providers/base.js",
     "./providers/bedrock": "./dist/providers/bedrock.js",
+    "./providers/bedrock-pricing": "./dist/providers/bedrock-pricing.js",
     "./providers/gemini": "./dist/providers/gemini.js",
     "./providers/google-genai": "./dist/providers/google-genai.js",
     "./providers/mistral": "./dist/providers/mistral.js",

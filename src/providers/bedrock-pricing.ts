@@ -28,6 +28,21 @@ export function _resetBedrockArnWarnings(): void {
 }
 
 /**
+ * The resource ID of a Bedrock ARN and whether it is itself a priceable model
+ * ID, or `null` when `modelId` is not a Bedrock ARN.
+ */
+export function parseBedrockArn(
+  modelId: string,
+): { resourceId: string; selfDescribing: boolean } | null {
+  const match = BEDROCK_ARN_RE.exec(modelId);
+  if (match == null) return null;
+  return {
+    resourceId: match[2] ?? '',
+    selfDescribing: SELF_DESCRIBING_ARN_KINDS.has(match[1] ?? ''),
+  };
+}
+
+/**
  * The model ID to look up the price for, or `null` when it cannot be priced.
  *
  * Order: the per-call `amplitudePricingModelId`, then `modelAliases`, then
@@ -43,9 +58,9 @@ export function bedrockPricingModelId(
   if (typeof override === 'string' && override) return override;
   const alias = modelAliases != null && Object.hasOwn(modelAliases, modelId) ? modelAliases[modelId] : undefined;
   if (alias) return alias;
-  const match = BEDROCK_ARN_RE.exec(modelId);
-  if (match == null) return modelId;
-  if (SELF_DESCRIBING_ARN_KINDS.has(match[1] ?? '')) return match[2] ?? null;
+  const arn = parseBedrockArn(modelId);
+  if (arn == null) return modelId;
+  if (arn.selfDescribing) return arn.resourceId || null;
   _warnUnpricedArn(modelId);
   return null;
 }

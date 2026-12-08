@@ -1,0 +1,1157 @@
+[
+ {
+  "attributes": {
+   "gen_ai.event.end_time": "2026-12-08T00:11:26.877530+00:00",
+   "gen_ai.event.start_time": "2026-12-08T00:11:26.877436+00:00",
+   "gen_ai.operation.name": "chat",
+   "gen_ai.request.model": "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/fixtureprofile",
+   "gen_ai.server.request.duration": 5,
+   "gen_ai.system": "strands-agents",
+   "gen_ai.usage.cache_read_input_tokens": 200,
+   "gen_ai.usage.cache_write_input_tokens": 0,
+   "gen_ai.usage.completion_tokens": 50,
+   "gen_ai.usage.input_tokens": 1000,
+   "gen_ai.usage.output_tokens": 50,
+   "gen_ai.usage.prompt_tokens": 1000,
+   "gen_ai.usage.total_tokens": 1050
+  },
+  "end_time": 1796688686877542000,
+  "events": [
+   {
+    "attributes": {
+     "content": "[{\"text\": \"What is my balance?\"}]"
+    },
+    "name": "gen_ai.user.message"
+   },
+   {
+    "attributes": {
+     "finish_reason": "tool_use",
+     "message": "[{\"toolUse\": {\"toolUseId\": \"tool-1\", \"name\": \"get_balance\", \"input\": {\"account\": \"checking\"}}}]"
+    },
+    "name": "gen_ai.choice"
+   }
+  ],
+  "name": "chat",
+  "parent_span_id": 7372125882002267912,
+  "resource": {
+   "deployment.environment": "staging",
+   "service.instance.id": "77015f8f-af27-45fc-be09-4922b93b6c80",
+   "service.name": "fixture-agent",
+   "telemetry.sdk.language": "python",
+   "telemetry.sdk.name": "opentelemetry",
+   "telemetry.sdk.version": "1.46.1"
+  },
+  "scope": "strands.telemetry.tracer",
+  "span_id": 17191898456601925387,
+  "start_time": 1796688686877435000,
+  "status_code": 1,
+  "trace_id": 122909229307526587770397449289766491599
+ },
+ {
+  "attributes": {
+   "gen_ai.event.end_time": "2026-12-08T00:11:26.879121+00:00",
+   "gen_ai.event.start_time": "2026-12-08T00:11:26.877754+00:00",
+   "gen_ai.operation.name": "execute_tool",
+   "gen_ai.system": "strands-agents",
+   "gen_ai.tool.call.id": "tool-1",
+   "gen_ai.tool.description": "Look up an account balance.",
+   "gen_ai.tool.json_schema": "{\"properties\": {\"account\": {\"description\": \"Parameter account\", \"type\": \"string\"}}, \"required\": [\"account\"], \"type\": \"object\"}",
+   "gen_ai.tool.name": "get_balance",
+   "gen_ai.tool.status": "success"
+  },
+  "end_time": 1796688686879137000,
+  "events": [
+   {
+    "attributes": {
+     "content": "{\"account\": \"checking\"}",
+     "id": "tool-1",
+     "role": "tool"
+    },
+    "name": "gen_ai.tool.message"
+   },
+   {
+    "attributes": {
+     "id": "tool-1",
+     "message": "[{\"text\": \"checking: $42.00\"}]"
+    },
+    "name": "gen_ai.choice"
+   }
+  ],
+  "name": "execute_tool get_balance",
+  "parent_span_id": 7372125882002267912,
+  "resource": {
+   "deployment.environment": "staging",
+   "service.instance.id": "77015f8f-af27-45fc-be09-4922b93b6c80",
+   "service.name": "fixture-agent",
+   "telemetry.sdk.language": "python",
+   "telemetry.sdk.name": "opentelemetry",
+   "telemetry.sdk.version": "1.46.1"
+  },
+  "scope": "strands.telemetry.tracer",
+  "span_id": 14083023949960444450,
+  "start_time": 1796688686877752000,
+  "status_code": 1,
+  "trace_id": 122909229307526587770397449289766491599
+ },
+ {
+  "attributes": {
+   "event_loop.cycle_id": "3d195353-4d11-4db8-83d8-38c6424afa37",
+   "gen_ai.event.end_time": "2026-12-08T00:11:26.879494+00:00",
+   "gen_ai.event.start_time": "2026-12-08T00:11:26.877391+00:00"
+  },
+  "end_time": 1796688686879510000,
+  "events": [
+   {
+    "attributes": {
+     "content": "[{\"text\": \"What is my balance?\"}]"
+    },
+    "name": "gen_ai.user.message"
+   },
+   {
+    "attributes": {
+     "message": "[{\"toolUse\": {\"toolUseId\": \"tool-1\", \"name\": \"get_balance\", \"input\": {\"account\": \"checking\"}}}]",
+     "tool.result": "[{\"toolResult\": {\"toolUseId\": \"tool-1\", \"status\": \"success\", \"content\": [{\"text\": \"checking: $42.00\"}]}}]"
+    },
+    "name": "gen_ai.choice"
+   }
+  ],
+  "name": "execute_event_loop_cycle",
+  "parent_span_id": 13637742494243551512,
+  "resource": {
+   "deployment.environment": "staging",
+   "service.instance.id": "77015f8f-af27-45fc-be09-4922b93b6c80",
+   "service.name": "fixture-agent",
+   "telemetry.sdk.language": "python",
+   "telemetry.sdk.name": "opentelemetry",
+   "telemetry.sdk.version": "1.46.1"
+  },
+  "scope": "strands.telemetry.tracer",
+  "span_id": 7372125882002267912,
+  "start_time": 1796688686877390000,
+  "status_code": 1,
+  "trace_id": 122909229307526587770397449289766491599
+ },
+ {
+  "attributes": {
+   "gen_ai.event.end_time": "2026-12-08T00:11:26.879971+00:00",
+   "gen_ai.event.start_time": "2026-12-08T00:11:26.879752+00:00",
+   "gen_ai.operation.name": "chat",
+   "gen_ai.request.model": "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/fixtureprofile",
+   "gen_ai.server.request.duration": 5,
+   "gen_ai.system": "strands-agents",
+   "gen_ai.usage.cache_read_input_tokens": 200,
+   "gen_ai.usage.cache_write_input_tokens": 0,
+   "gen_ai.usage.completion_tokens": 50,
+   "gen_ai.usage.input_tokens": 2000,
+   "gen_ai.usage.output_tokens": 50,
+   "gen_ai.usage.prompt_tokens": 2000,
+   "gen_ai.usage.total_tokens": 2050
+  },
+  "end_time": 1796688686879996000,
+  "events": [
+   {
+    "attributes": {
+     "content": "[{\"text\": \"What is my balance?\"}]"
+    },
+    "name": "gen_ai.user.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolUse\": {\"toolUseId\": \"tool-1\", \"name\": \"get_balance\", \"input\": {\"account\": \"checking\"}}}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolResult\": {\"toolUseId\": \"tool-1\", \"status\": \"success\", \"content\": [{\"text\": \"checking: $42.00\"}]}}]"
+    },
+    "name": "gen_ai.tool.message"
+   },
+   {
+    "attributes": {
+     "finish_reason": "end_turn",
+     "message": "[{\"text\": \"Answer 2\"}]"
+    },
+    "name": "gen_ai.choice"
+   }
+  ],
+  "name": "chat",
+  "parent_span_id": 13803375850788380868,
+  "resource": {
+   "deployment.environment": "staging",
+   "service.instance.id": "77015f8f-af27-45fc-be09-4922b93b6c80",
+   "service.name": "fixture-agent",
+   "telemetry.sdk.language": "python",
+   "telemetry.sdk.name": "opentelemetry",
+   "telemetry.sdk.version": "1.46.1"
+  },
+  "scope": "strands.telemetry.tracer",
+  "span_id": 16246006788238856001,
+  "start_time": 1796688686879750000,
+  "status_code": 1,
+  "trace_id": 122909229307526587770397449289766491599
+ },
+ {
+  "attributes": {
+   "event_loop.cycle_id": "70319e81-1188-4054-a434-fb3615311ef0",
+   "event_loop.parent_cycle_id": "3d195353-4d11-4db8-83d8-38c6424afa37",
+   "gen_ai.event.end_time": "2026-12-08T00:11:26.880061+00:00",
+   "gen_ai.event.start_time": "2026-12-08T00:11:26.879650+00:00"
+  },
+  "end_time": 1796688686880067000,
+  "events": [
+   {
+    "attributes": {
+     "content": "[{\"text\": \"What is my balance?\"}]"
+    },
+    "name": "gen_ai.user.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolUse\": {\"toolUseId\": \"tool-1\", \"name\": \"get_balance\", \"input\": {\"account\": \"checking\"}}}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolResult\": {\"toolUseId\": \"tool-1\", \"status\": \"success\", \"content\": [{\"text\": \"checking: $42.00\"}]}}]"
+    },
+    "name": "gen_ai.tool.message"
+   }
+  ],
+  "name": "execute_event_loop_cycle",
+  "parent_span_id": 13637742494243551512,
+  "resource": {
+   "deployment.environment": "staging",
+   "service.instance.id": "77015f8f-af27-45fc-be09-4922b93b6c80",
+   "service.name": "fixture-agent",
+   "telemetry.sdk.language": "python",
+   "telemetry.sdk.name": "opentelemetry",
+   "telemetry.sdk.version": "1.46.1"
+  },
+  "scope": "strands.telemetry.tracer",
+  "span_id": 13803375850788380868,
+  "start_time": 1796688686879647000,
+  "status_code": 1,
+  "trace_id": 122909229307526587770397449289766491599
+ },
+ {
+  "attributes": {
+   "enduser.id": "user-fixture-1",
+   "gen_ai.agent.id": "orchestrator",
+   "gen_ai.agent.name": "fixture_agent",
+   "gen_ai.agent.tools": "[\"get_balance\"]",
+   "gen_ai.conversation.id": "conv-fixture-1",
+   "gen_ai.event.end_time": "2026-12-08T00:11:26.880135+00:00",
+   "gen_ai.event.start_time": "2026-12-08T00:11:26.876532+00:00",
+   "gen_ai.operation.name": "invoke_agent",
+   "gen_ai.request.model": "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/fixtureprofile",
+   "gen_ai.system": "strands-agents",
+   "gen_ai.usage.cache_read_input_tokens": 400,
+   "gen_ai.usage.cache_write_input_tokens": 0,
+   "gen_ai.usage.completion_tokens": 100,
+   "gen_ai.usage.input_tokens": 3000,
+   "gen_ai.usage.output_tokens": 100,
+   "gen_ai.usage.prompt_tokens": 3000,
+   "gen_ai.usage.total_tokens": 3100,
+   "system_prompt": "You are a fixture agent."
+  },
+  "end_time": 1796688686880151000,
+  "events": [
+   {
+    "attributes": {
+     "content": "[{\"text\": \"What is my balance?\"}]"
+    },
+    "name": "gen_ai.user.message"
+   },
+   {
+    "attributes": {
+     "finish_reason": "end_turn",
+     "message": "Answer 2\n"
+    },
+    "name": "gen_ai.choice"
+   }
+  ],
+  "name": "invoke_agent fixture_agent",
+  "parent_span_id": null,
+  "resource": {
+   "deployment.environment": "staging",
+   "service.instance.id": "77015f8f-af27-45fc-be09-4922b93b6c80",
+   "service.name": "fixture-agent",
+   "telemetry.sdk.language": "python",
+   "telemetry.sdk.name": "opentelemetry",
+   "telemetry.sdk.version": "1.46.1"
+  },
+  "scope": "strands.telemetry.tracer",
+  "span_id": 13637742494243551512,
+  "start_time": 1796688686876527000,
+  "status_code": 1,
+  "trace_id": 122909229307526587770397449289766491599
+ },
+ {
+  "attributes": {
+   "gen_ai.event.end_time": "2026-12-08T00:11:26.882418+00:00",
+   "gen_ai.event.start_time": "2026-12-08T00:11:26.882208+00:00",
+   "gen_ai.operation.name": "chat",
+   "gen_ai.request.model": "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/fixtureprofile",
+   "gen_ai.server.request.duration": 5,
+   "gen_ai.system": "strands-agents",
+   "gen_ai.usage.cache_read_input_tokens": 200,
+   "gen_ai.usage.cache_write_input_tokens": 0,
+   "gen_ai.usage.completion_tokens": 50,
+   "gen_ai.usage.input_tokens": 3000,
+   "gen_ai.usage.output_tokens": 50,
+   "gen_ai.usage.prompt_tokens": 3000,
+   "gen_ai.usage.total_tokens": 3050
+  },
+  "end_time": 1796688686882438000,
+  "events": [
+   {
+    "attributes": {
+     "content": "[{\"text\": \"What is my balance?\"}]"
+    },
+    "name": "gen_ai.user.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolUse\": {\"toolUseId\": \"tool-1\", \"name\": \"get_balance\", \"input\": {\"account\": \"checking\"}}}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolResult\": {\"toolUseId\": \"tool-1\", \"status\": \"success\", \"content\": [{\"text\": \"checking: $42.00\"}]}}]"
+    },
+    "name": "gen_ai.tool.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"text\": \"Answer 2\"}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"text\": \"And savings?\"}]"
+    },
+    "name": "gen_ai.user.message"
+   },
+   {
+    "attributes": {
+     "finish_reason": "tool_use",
+     "message": "[{\"toolUse\": {\"toolUseId\": \"tool-3\", \"name\": \"get_balance\", \"input\": {\"account\": \"checking\"}}}]"
+    },
+    "name": "gen_ai.choice"
+   }
+  ],
+  "name": "chat",
+  "parent_span_id": 4025871224180954721,
+  "resource": {
+   "deployment.environment": "staging",
+   "service.instance.id": "77015f8f-af27-45fc-be09-4922b93b6c80",
+   "service.name": "fixture-agent",
+   "telemetry.sdk.language": "python",
+   "telemetry.sdk.name": "opentelemetry",
+   "telemetry.sdk.version": "1.46.1"
+  },
+  "scope": "strands.telemetry.tracer",
+  "span_id": 13844582894919096061,
+  "start_time": 1796688686882207000,
+  "status_code": 1,
+  "trace_id": 36770882279065480075365451890202828002
+ },
+ {
+  "attributes": {
+   "gen_ai.event.end_time": "2026-12-08T00:11:26.883375+00:00",
+   "gen_ai.event.start_time": "2026-12-08T00:11:26.882588+00:00",
+   "gen_ai.operation.name": "execute_tool",
+   "gen_ai.system": "strands-agents",
+   "gen_ai.tool.call.id": "tool-3",
+   "gen_ai.tool.description": "Look up an account balance.",
+   "gen_ai.tool.json_schema": "{\"properties\": {\"account\": {\"description\": \"Parameter account\", \"type\": \"string\"}}, \"required\": [\"account\"], \"type\": \"object\"}",
+   "gen_ai.tool.name": "get_balance",
+   "gen_ai.tool.status": "success"
+  },
+  "end_time": 1796688686883385000,
+  "events": [
+   {
+    "attributes": {
+     "content": "{\"account\": \"checking\"}",
+     "id": "tool-3",
+     "role": "tool"
+    },
+    "name": "gen_ai.tool.message"
+   },
+   {
+    "attributes": {
+     "id": "tool-3",
+     "message": "[{\"text\": \"checking: $42.00\"}]"
+    },
+    "name": "gen_ai.choice"
+   }
+  ],
+  "name": "execute_tool get_balance",
+  "parent_span_id": 4025871224180954721,
+  "resource": {
+   "deployment.environment": "staging",
+   "service.instance.id": "77015f8f-af27-45fc-be09-4922b93b6c80",
+   "service.name": "fixture-agent",
+   "telemetry.sdk.language": "python",
+   "telemetry.sdk.name": "opentelemetry",
+   "telemetry.sdk.version": "1.46.1"
+  },
+  "scope": "strands.telemetry.tracer",
+  "span_id": 3500753624297816619,
+  "start_time": 1796688686882585000,
+  "status_code": 1,
+  "trace_id": 36770882279065480075365451890202828002
+ },
+ {
+  "attributes": {
+   "event_loop.cycle_id": "0c5ae700-259b-4356-8545-d0057418a2c1",
+   "gen_ai.event.end_time": "2026-12-08T00:11:26.883743+00:00",
+   "gen_ai.event.start_time": "2026-12-08T00:11:26.882093+00:00"
+  },
+  "end_time": 1796688686883750000,
+  "events": [
+   {
+    "attributes": {
+     "content": "[{\"text\": \"What is my balance?\"}]"
+    },
+    "name": "gen_ai.user.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolUse\": {\"toolUseId\": \"tool-1\", \"name\": \"get_balance\", \"input\": {\"account\": \"checking\"}}}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolResult\": {\"toolUseId\": \"tool-1\", \"status\": \"success\", \"content\": [{\"text\": \"checking: $42.00\"}]}}]"
+    },
+    "name": "gen_ai.tool.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"text\": \"Answer 2\"}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"text\": \"And savings?\"}]"
+    },
+    "name": "gen_ai.user.message"
+   },
+   {
+    "attributes": {
+     "message": "[{\"toolUse\": {\"toolUseId\": \"tool-3\", \"name\": \"get_balance\", \"input\": {\"account\": \"checking\"}}}]",
+     "tool.result": "[{\"toolResult\": {\"toolUseId\": \"tool-3\", \"status\": \"success\", \"content\": [{\"text\": \"checking: $42.00\"}]}}]"
+    },
+    "name": "gen_ai.choice"
+   }
+  ],
+  "name": "execute_event_loop_cycle",
+  "parent_span_id": 1884527341339449975,
+  "resource": {
+   "deployment.environment": "staging",
+   "service.instance.id": "77015f8f-af27-45fc-be09-4922b93b6c80",
+   "service.name": "fixture-agent",
+   "telemetry.sdk.language": "python",
+   "telemetry.sdk.name": "opentelemetry",
+   "telemetry.sdk.version": "1.46.1"
+  },
+  "scope": "strands.telemetry.tracer",
+  "span_id": 4025871224180954721,
+  "start_time": 1796688686882090000,
+  "status_code": 1,
+  "trace_id": 36770882279065480075365451890202828002
+ },
+ {
+  "attributes": {
+   "gen_ai.event.end_time": "2026-12-08T00:11:26.883977+00:00",
+   "gen_ai.event.start_time": "2026-12-08T00:11:26.883879+00:00",
+   "gen_ai.operation.name": "chat",
+   "gen_ai.request.model": "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/fixtureprofile",
+   "gen_ai.server.request.duration": 5,
+   "gen_ai.system": "strands-agents",
+   "gen_ai.usage.cache_read_input_tokens": 200,
+   "gen_ai.usage.cache_write_input_tokens": 0,
+   "gen_ai.usage.completion_tokens": 50,
+   "gen_ai.usage.input_tokens": 4000,
+   "gen_ai.usage.output_tokens": 50,
+   "gen_ai.usage.prompt_tokens": 4000,
+   "gen_ai.usage.total_tokens": 4050
+  },
+  "end_time": 1796688686883986000,
+  "events": [
+   {
+    "attributes": {
+     "content": "[{\"text\": \"What is my balance?\"}]"
+    },
+    "name": "gen_ai.user.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolUse\": {\"toolUseId\": \"tool-1\", \"name\": \"get_balance\", \"input\": {\"account\": \"checking\"}}}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolResult\": {\"toolUseId\": \"tool-1\", \"status\": \"success\", \"content\": [{\"text\": \"checking: $42.00\"}]}}]"
+    },
+    "name": "gen_ai.tool.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"text\": \"Answer 2\"}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"text\": \"And savings?\"}]"
+    },
+    "name": "gen_ai.user.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolUse\": {\"toolUseId\": \"tool-3\", \"name\": \"get_balance\", \"input\": {\"account\": \"checking\"}}}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolResult\": {\"toolUseId\": \"tool-3\", \"status\": \"success\", \"content\": [{\"text\": \"checking: $42.00\"}]}}]"
+    },
+    "name": "gen_ai.tool.message"
+   },
+   {
+    "attributes": {
+     "finish_reason": "end_turn",
+     "message": "[{\"text\": \"Answer 4\"}]"
+    },
+    "name": "gen_ai.choice"
+   }
+  ],
+  "name": "chat",
+  "parent_span_id": 15075470255178991319,
+  "resource": {
+   "deployment.environment": "staging",
+   "service.instance.id": "77015f8f-af27-45fc-be09-4922b93b6c80",
+   "service.name": "fixture-agent",
+   "telemetry.sdk.language": "python",
+   "telemetry.sdk.name": "opentelemetry",
+   "telemetry.sdk.version": "1.46.1"
+  },
+  "scope": "strands.telemetry.tracer",
+  "span_id": 51171109542915426,
+  "start_time": 1796688686883878000,
+  "status_code": 1,
+  "trace_id": 36770882279065480075365451890202828002
+ },
+ {
+  "attributes": {
+   "event_loop.cycle_id": "807a47a6-e0ec-459d-9483-742c0c4e045a",
+   "event_loop.parent_cycle_id": "0c5ae700-259b-4356-8545-d0057418a2c1",
+   "gen_ai.event.end_time": "2026-12-08T00:11:26.884142+00:00",
+   "gen_ai.event.start_time": "2026-12-08T00:11:26.883811+00:00"
+  },
+  "end_time": 1796688686884150000,
+  "events": [
+   {
+    "attributes": {
+     "content": "[{\"text\": \"What is my balance?\"}]"
+    },
+    "name": "gen_ai.user.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolUse\": {\"toolUseId\": \"tool-1\", \"name\": \"get_balance\", \"input\": {\"account\": \"checking\"}}}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolResult\": {\"toolUseId\": \"tool-1\", \"status\": \"success\", \"content\": [{\"text\": \"checking: $42.00\"}]}}]"
+    },
+    "name": "gen_ai.tool.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"text\": \"Answer 2\"}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"text\": \"And savings?\"}]"
+    },
+    "name": "gen_ai.user.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolUse\": {\"toolUseId\": \"tool-3\", \"name\": \"get_balance\", \"input\": {\"account\": \"checking\"}}}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolResult\": {\"toolUseId\": \"tool-3\", \"status\": \"success\", \"content\": [{\"text\": \"checking: $42.00\"}]}}]"
+    },
+    "name": "gen_ai.tool.message"
+   }
+  ],
+  "name": "execute_event_loop_cycle",
+  "parent_span_id": 1884527341339449975,
+  "resource": {
+   "deployment.environment": "staging",
+   "service.instance.id": "77015f8f-af27-45fc-be09-4922b93b6c80",
+   "service.name": "fixture-agent",
+   "telemetry.sdk.language": "python",
+   "telemetry.sdk.name": "opentelemetry",
+   "telemetry.sdk.version": "1.46.1"
+  },
+  "scope": "strands.telemetry.tracer",
+  "span_id": 15075470255178991319,
+  "start_time": 1796688686883809000,
+  "status_code": 1,
+  "trace_id": 36770882279065480075365451890202828002
+ },
+ {
+  "attributes": {
+   "enduser.id": "user-fixture-1",
+   "gen_ai.agent.id": "orchestrator",
+   "gen_ai.agent.name": "fixture_agent",
+   "gen_ai.agent.tools": "[\"get_balance\"]",
+   "gen_ai.conversation.id": "conv-fixture-1",
+   "gen_ai.event.end_time": "2026-12-08T00:11:26.884190+00:00",
+   "gen_ai.event.start_time": "2026-12-08T00:11:26.881929+00:00",
+   "gen_ai.operation.name": "invoke_agent",
+   "gen_ai.request.model": "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/fixtureprofile",
+   "gen_ai.system": "strands-agents",
+   "gen_ai.usage.cache_read_input_tokens": 800,
+   "gen_ai.usage.cache_write_input_tokens": 0,
+   "gen_ai.usage.completion_tokens": 200,
+   "gen_ai.usage.input_tokens": 10000,
+   "gen_ai.usage.output_tokens": 200,
+   "gen_ai.usage.prompt_tokens": 10000,
+   "gen_ai.usage.total_tokens": 10200,
+   "system_prompt": "You are a fixture agent."
+  },
+  "end_time": 1796688686884199000,
+  "events": [
+   {
+    "attributes": {
+     "content": "[{\"text\": \"And savings?\"}]"
+    },
+    "name": "gen_ai.user.message"
+   },
+   {
+    "attributes": {
+     "finish_reason": "end_turn",
+     "message": "Answer 4\n"
+    },
+    "name": "gen_ai.choice"
+   }
+  ],
+  "name": "invoke_agent fixture_agent",
+  "parent_span_id": null,
+  "resource": {
+   "deployment.environment": "staging",
+   "service.instance.id": "77015f8f-af27-45fc-be09-4922b93b6c80",
+   "service.name": "fixture-agent",
+   "telemetry.sdk.language": "python",
+   "telemetry.sdk.name": "opentelemetry",
+   "telemetry.sdk.version": "1.46.1"
+  },
+  "scope": "strands.telemetry.tracer",
+  "span_id": 1884527341339449975,
+  "start_time": 1796688686881926000,
+  "status_code": 1,
+  "trace_id": 36770882279065480075365451890202828002
+ },
+ {
+  "attributes": {
+   "gen_ai.event.end_time": "2026-12-08T00:11:26.888369+00:00",
+   "gen_ai.event.start_time": "2026-12-08T00:11:26.888070+00:00",
+   "gen_ai.operation.name": "chat",
+   "gen_ai.request.model": "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/fixtureprofile",
+   "gen_ai.server.request.duration": 5,
+   "gen_ai.system": "strands-agents",
+   "gen_ai.usage.cache_read_input_tokens": 200,
+   "gen_ai.usage.cache_write_input_tokens": 0,
+   "gen_ai.usage.completion_tokens": 50,
+   "gen_ai.usage.input_tokens": 5000,
+   "gen_ai.usage.output_tokens": 50,
+   "gen_ai.usage.prompt_tokens": 5000,
+   "gen_ai.usage.total_tokens": 5050
+  },
+  "end_time": 1796688686888438000,
+  "events": [
+   {
+    "attributes": {
+     "content": "[{\"text\": \"What is my balance?\"}]"
+    },
+    "name": "gen_ai.user.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolUse\": {\"toolUseId\": \"tool-1\", \"name\": \"get_balance\", \"input\": {\"account\": \"checking\"}}}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolResult\": {\"toolUseId\": \"tool-1\", \"status\": \"success\", \"content\": [{\"text\": \"checking: $42.00\"}]}}]"
+    },
+    "name": "gen_ai.tool.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"text\": \"Answer 2\"}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"text\": \"And savings?\"}]"
+    },
+    "name": "gen_ai.user.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolUse\": {\"toolUseId\": \"tool-3\", \"name\": \"get_balance\", \"input\": {\"account\": \"checking\"}}}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolResult\": {\"toolUseId\": \"tool-3\", \"status\": \"success\", \"content\": [{\"text\": \"checking: $42.00\"}]}}]"
+    },
+    "name": "gen_ai.tool.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"text\": \"Answer 4\"}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"text\": \"Thanks\"}]"
+    },
+    "name": "gen_ai.user.message"
+   },
+   {
+    "attributes": {
+     "finish_reason": "tool_use",
+     "message": "[{\"toolUse\": {\"toolUseId\": \"tool-5\", \"name\": \"get_balance\", \"input\": {\"account\": \"checking\"}}}]"
+    },
+    "name": "gen_ai.choice"
+   }
+  ],
+  "name": "chat",
+  "parent_span_id": 12508396788536576674,
+  "resource": {
+   "deployment.environment": "staging",
+   "service.instance.id": "77015f8f-af27-45fc-be09-4922b93b6c80",
+   "service.name": "fixture-agent",
+   "telemetry.sdk.language": "python",
+   "telemetry.sdk.name": "opentelemetry",
+   "telemetry.sdk.version": "1.46.1"
+  },
+  "scope": "strands.telemetry.tracer",
+  "span_id": 11845541177023380683,
+  "start_time": 1796688686888069000,
+  "status_code": 1,
+  "trace_id": 145038967850773785825536954163453339842
+ },
+ {
+  "attributes": {
+   "gen_ai.event.end_time": "2026-12-08T00:11:26.889422+00:00",
+   "gen_ai.event.start_time": "2026-12-08T00:11:26.888674+00:00",
+   "gen_ai.operation.name": "execute_tool",
+   "gen_ai.system": "strands-agents",
+   "gen_ai.tool.call.id": "tool-5",
+   "gen_ai.tool.description": "Look up an account balance.",
+   "gen_ai.tool.json_schema": "{\"properties\": {\"account\": {\"description\": \"Parameter account\", \"type\": \"string\"}}, \"required\": [\"account\"], \"type\": \"object\"}",
+   "gen_ai.tool.name": "get_balance",
+   "gen_ai.tool.status": "success"
+  },
+  "end_time": 1796688686889440000,
+  "events": [
+   {
+    "attributes": {
+     "content": "{\"account\": \"checking\"}",
+     "id": "tool-5",
+     "role": "tool"
+    },
+    "name": "gen_ai.tool.message"
+   },
+   {
+    "attributes": {
+     "id": "tool-5",
+     "message": "[{\"text\": \"checking: $42.00\"}]"
+    },
+    "name": "gen_ai.choice"
+   }
+  ],
+  "name": "execute_tool get_balance",
+  "parent_span_id": 12508396788536576674,
+  "resource": {
+   "deployment.environment": "staging",
+   "service.instance.id": "77015f8f-af27-45fc-be09-4922b93b6c80",
+   "service.name": "fixture-agent",
+   "telemetry.sdk.language": "python",
+   "telemetry.sdk.name": "opentelemetry",
+   "telemetry.sdk.version": "1.46.1"
+  },
+  "scope": "strands.telemetry.tracer",
+  "span_id": 15002643710428602,
+  "start_time": 1796688686888672000,
+  "status_code": 1,
+  "trace_id": 145038967850773785825536954163453339842
+ },
+ {
+  "attributes": {
+   "event_loop.cycle_id": "778e75a3-d332-4b71-8de9-e459a10a1f00",
+   "gen_ai.event.end_time": "2026-12-08T00:11:26.889574+00:00",
+   "gen_ai.event.start_time": "2026-12-08T00:11:26.887915+00:00"
+  },
+  "end_time": 1796688686889584000,
+  "events": [
+   {
+    "attributes": {
+     "content": "[{\"text\": \"What is my balance?\"}]"
+    },
+    "name": "gen_ai.user.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolUse\": {\"toolUseId\": \"tool-1\", \"name\": \"get_balance\", \"input\": {\"account\": \"checking\"}}}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolResult\": {\"toolUseId\": \"tool-1\", \"status\": \"success\", \"content\": [{\"text\": \"checking: $42.00\"}]}}]"
+    },
+    "name": "gen_ai.tool.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"text\": \"Answer 2\"}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"text\": \"And savings?\"}]"
+    },
+    "name": "gen_ai.user.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolUse\": {\"toolUseId\": \"tool-3\", \"name\": \"get_balance\", \"input\": {\"account\": \"checking\"}}}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolResult\": {\"toolUseId\": \"tool-3\", \"status\": \"success\", \"content\": [{\"text\": \"checking: $42.00\"}]}}]"
+    },
+    "name": "gen_ai.tool.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"text\": \"Answer 4\"}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"text\": \"Thanks\"}]"
+    },
+    "name": "gen_ai.user.message"
+   },
+   {
+    "attributes": {
+     "message": "[{\"toolUse\": {\"toolUseId\": \"tool-5\", \"name\": \"get_balance\", \"input\": {\"account\": \"checking\"}}}]",
+     "tool.result": "[{\"toolResult\": {\"toolUseId\": \"tool-5\", \"status\": \"success\", \"content\": [{\"text\": \"checking: $42.00\"}]}}]"
+    },
+    "name": "gen_ai.choice"
+   }
+  ],
+  "name": "execute_event_loop_cycle",
+  "parent_span_id": 12531328934546310770,
+  "resource": {
+   "deployment.environment": "staging",
+   "service.instance.id": "77015f8f-af27-45fc-be09-4922b93b6c80",
+   "service.name": "fixture-agent",
+   "telemetry.sdk.language": "python",
+   "telemetry.sdk.name": "opentelemetry",
+   "telemetry.sdk.version": "1.46.1"
+  },
+  "scope": "strands.telemetry.tracer",
+  "span_id": 12508396788536576674,
+  "start_time": 1796688686887913000,
+  "status_code": 1,
+  "trace_id": 145038967850773785825536954163453339842
+ },
+ {
+  "attributes": {
+   "gen_ai.event.end_time": "2026-12-08T00:11:26.890205+00:00",
+   "gen_ai.event.start_time": "2026-12-08T00:11:26.890003+00:00",
+   "gen_ai.operation.name": "chat",
+   "gen_ai.request.model": "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/fixtureprofile",
+   "gen_ai.server.request.duration": 5,
+   "gen_ai.system": "strands-agents",
+   "gen_ai.usage.cache_read_input_tokens": 200,
+   "gen_ai.usage.cache_write_input_tokens": 0,
+   "gen_ai.usage.completion_tokens": 50,
+   "gen_ai.usage.input_tokens": 6000,
+   "gen_ai.usage.output_tokens": 50,
+   "gen_ai.usage.prompt_tokens": 6000,
+   "gen_ai.usage.total_tokens": 6050
+  },
+  "end_time": 1796688686890215000,
+  "events": [
+   {
+    "attributes": {
+     "content": "[{\"text\": \"What is my balance?\"}]"
+    },
+    "name": "gen_ai.user.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolUse\": {\"toolUseId\": \"tool-1\", \"name\": \"get_balance\", \"input\": {\"account\": \"checking\"}}}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolResult\": {\"toolUseId\": \"tool-1\", \"status\": \"success\", \"content\": [{\"text\": \"checking: $42.00\"}]}}]"
+    },
+    "name": "gen_ai.tool.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"text\": \"Answer 2\"}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"text\": \"And savings?\"}]"
+    },
+    "name": "gen_ai.user.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolUse\": {\"toolUseId\": \"tool-3\", \"name\": \"get_balance\", \"input\": {\"account\": \"checking\"}}}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolResult\": {\"toolUseId\": \"tool-3\", \"status\": \"success\", \"content\": [{\"text\": \"checking: $42.00\"}]}}]"
+    },
+    "name": "gen_ai.tool.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"text\": \"Answer 4\"}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"text\": \"Thanks\"}]"
+    },
+    "name": "gen_ai.user.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolUse\": {\"toolUseId\": \"tool-5\", \"name\": \"get_balance\", \"input\": {\"account\": \"checking\"}}}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolResult\": {\"toolUseId\": \"tool-5\", \"status\": \"success\", \"content\": [{\"text\": \"checking: $42.00\"}]}}]"
+    },
+    "name": "gen_ai.tool.message"
+   },
+   {
+    "attributes": {
+     "finish_reason": "end_turn",
+     "message": "[{\"text\": \"Answer 6\"}]"
+    },
+    "name": "gen_ai.choice"
+   }
+  ],
+  "name": "chat",
+  "parent_span_id": 4638517658843089019,
+  "resource": {
+   "deployment.environment": "staging",
+   "service.instance.id": "77015f8f-af27-45fc-be09-4922b93b6c80",
+   "service.name": "fixture-agent",
+   "telemetry.sdk.language": "python",
+   "telemetry.sdk.name": "opentelemetry",
+   "telemetry.sdk.version": "1.46.1"
+  },
+  "scope": "strands.telemetry.tracer",
+  "span_id": 1948799928287914264,
+  "start_time": 1796688686890001000,
+  "status_code": 1,
+  "trace_id": 145038967850773785825536954163453339842
+ },
+ {
+  "attributes": {
+   "event_loop.cycle_id": "b65c1dd8-3f68-4d24-8b8f-6d2dd6e139c3",
+   "event_loop.parent_cycle_id": "778e75a3-d332-4b71-8de9-e459a10a1f00",
+   "gen_ai.event.end_time": "2026-12-08T00:11:26.890241+00:00",
+   "gen_ai.event.start_time": "2026-12-08T00:11:26.889698+00:00"
+  },
+  "end_time": 1796688686890244000,
+  "events": [
+   {
+    "attributes": {
+     "content": "[{\"text\": \"What is my balance?\"}]"
+    },
+    "name": "gen_ai.user.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolUse\": {\"toolUseId\": \"tool-1\", \"name\": \"get_balance\", \"input\": {\"account\": \"checking\"}}}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolResult\": {\"toolUseId\": \"tool-1\", \"status\": \"success\", \"content\": [{\"text\": \"checking: $42.00\"}]}}]"
+    },
+    "name": "gen_ai.tool.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"text\": \"Answer 2\"}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"text\": \"And savings?\"}]"
+    },
+    "name": "gen_ai.user.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolUse\": {\"toolUseId\": \"tool-3\", \"name\": \"get_balance\", \"input\": {\"account\": \"checking\"}}}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolResult\": {\"toolUseId\": \"tool-3\", \"status\": \"success\", \"content\": [{\"text\": \"checking: $42.00\"}]}}]"
+    },
+    "name": "gen_ai.tool.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"text\": \"Answer 4\"}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"text\": \"Thanks\"}]"
+    },
+    "name": "gen_ai.user.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolUse\": {\"toolUseId\": \"tool-5\", \"name\": \"get_balance\", \"input\": {\"account\": \"checking\"}}}]"
+    },
+    "name": "gen_ai.assistant.message"
+   },
+   {
+    "attributes": {
+     "content": "[{\"toolResult\": {\"toolUseId\": \"tool-5\", \"status\": \"success\", \"content\": [{\"text\": \"checking: $42.00\"}]}}]"
+    },
+    "name": "gen_ai.tool.message"
+   }
+  ],
+  "name": "execute_event_loop_cycle",
+  "parent_span_id": 12531328934546310770,
+  "resource": {
+   "deployment.environment": "staging",
+   "service.instance.id": "77015f8f-af27-45fc-be09-4922b93b6c80",
+   "service.name": "fixture-agent",
+   "telemetry.sdk.language": "python",
+   "telemetry.sdk.name": "opentelemetry",
+   "telemetry.sdk.version": "1.46.1"
+  },
+  "scope": "strands.telemetry.tracer",
+  "span_id": 4638517658843089019,
+  "start_time": 1796688686889696000,
+  "status_code": 1,
+  "trace_id": 145038967850773785825536954163453339842
+ },
+ {
+  "attributes": {
+   "enduser.id": "user-fixture-1",
+   "gen_ai.agent.id": "orchestrator",
+   "gen_ai.agent.name": "fixture_agent",
+   "gen_ai.agent.tools": "[\"get_balance\"]",
+   "gen_ai.conversation.id": "conv-fixture-1",
+   "gen_ai.event.end_time": "2026-12-08T00:11:26.890270+00:00",
+   "gen_ai.event.start_time": "2026-12-08T00:11:26.887755+00:00",
+   "gen_ai.operation.name": "invoke_agent",
+   "gen_ai.request.model": "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/fixtureprofile",
+   "gen_ai.system": "strands-agents",
+   "gen_ai.usage.cache_read_input_tokens": 1200,
+   "gen_ai.usage.cache_write_input_tokens": 0,
+   "gen_ai.usage.completion_tokens": 300,
+   "gen_ai.usage.input_tokens": 21000,
+   "gen_ai.usage.output_tokens": 300,
+   "gen_ai.usage.prompt_tokens": 21000,
+   "gen_ai.usage.total_tokens": 21300,
+   "system_prompt": "You are a fixture agent."
+  },
+  "end_time": 1796688686890276000,
+  "events": [
+   {
+    "attributes": {
+     "content": "[{\"text\": \"Thanks\"}]"
+    },
+    "name": "gen_ai.user.message"
+   },
+   {
+    "attributes": {
+     "finish_reason": "end_turn",
+     "message": "Answer 6\n"
+    },
+    "name": "gen_ai.choice"
+   }
+  ],
+  "name": "invoke_agent fixture_agent",
+  "parent_span_id": null,
+  "resource": {
+   "deployment.environment": "staging",
+   "service.instance.id": "77015f8f-af27-45fc-be09-4922b93b6c80",
+   "service.name": "fixture-agent",
+   "telemetry.sdk.language": "python",
+   "telemetry.sdk.name": "opentelemetry",
+   "telemetry.sdk.version": "1.46.1"
+  },
+  "scope": "strands.telemetry.tracer",
+  "span_id": 12531328934546310770,
+  "start_time": 1796688686887751000,
+  "status_code": 1,
+  "trace_id": 145038967850773785825536954163453339842
+ }
+]

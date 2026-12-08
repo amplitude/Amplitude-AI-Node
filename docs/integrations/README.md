@@ -68,7 +68,7 @@ The agent runs in your own code and already exports OpenTelemetry GenAI spans. S
 
 | Framework | Guide | How conversations are extracted | Last verified |
 |---|---|---|---|
-| AWS Strands (Python) | [strands.md](./strands.md) | Native OTLP/HTTP from Strands Agents 1.60.0 | 2026-10-14 |
+| AWS Strands (Python) | [strands.md](./strands.md) | Native OTLP/HTTP from Strands Agents 1.60.0, or the SDK exporter (spans from 1.18, 1.35, 1.69) | 2026-12-07 |
 | Google ADK | [google-adk.md](./google-adk.md) | Python google-adk 2.13.0, TypeScript @google/adk 2.3.0, Go google.golang.org/adk v1.6.1, and Java com.google.adk:google-adk 1.4.0. Kotlin uses that Java library | 2026-10-28 |
 | Vercel AI SDK | [vercel-ai-sdk.md](./vercel-ai-sdk.md) | Native OTLP/HTTP from ai 7.0.155 and ai 6.0.317 | 2026-10-28 |
 | Pydantic AI | [pydantic-ai.md](./pydantic-ai.md) | Native OTLP/HTTP from pydantic-ai 2.63.0 | 2026-10-28 |

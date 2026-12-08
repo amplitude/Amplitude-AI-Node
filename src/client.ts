@@ -1195,6 +1195,18 @@ export class AmplitudeAI {
      * attributes become events. `'all'`: map every span in the process.
      */
     otelSpanFilter?: OtelSpanFilter;
+    /**
+     * Maps a model ID the SDK cannot price, such as a Bedrock application
+     * inference profile ARN, to the base model ID used for the cost lookup.
+     * `[Agent] Model Name` keeps the span's ID.
+     */
+    modelAliases?: Readonly<Record<string, string>> | null;
+    /**
+     * Sets `[Agent] Session Idle Timeout Minutes` on events mapped from
+     * spans: the session closes after this many idle minutes (`0`-`129600`),
+     * or `-1` to close only on an explicit Session End.
+     */
+    idleTimeoutMinutes?: number | null;
   }): this {
     if (this._otelEnabled) {
       getLogger().debug('enableOtel() called more than once — skipping');
@@ -1208,6 +1220,8 @@ export class AmplitudeAI {
       otelEndpoint: options?.otelEndpoint,
       privacyConfig: this._privacyConfig,
       otelSpanFilter: options?.otelSpanFilter,
+      modelAliases: options?.modelAliases,
+      idleTimeoutMinutes: options?.idleTimeoutMinutes,
     });
 
     this._otelTracerProvider = provider;

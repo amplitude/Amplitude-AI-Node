@@ -1562,7 +1562,7 @@ describe('forwarder core and adapters', () => {
         id: 'strands',
         pinned_version: '1.60.0',
         ingestion_paths: ['otlp'],
-        last_verified: '2026-10-14',
+        last_verified: '2026-12-07',
       }),
       expect.objectContaining({
         id: 'google-adk',
