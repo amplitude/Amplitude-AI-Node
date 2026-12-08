@@ -20,6 +20,8 @@ export interface OtelSetupOptions {
   otelEndpoint?: string | null;
   privacyConfig?: PrivacyConfig | null;
   otelSpanFilter?: OtelSpanFilter;
+  modelAliases?: Readonly<Record<string, string>> | null;
+  idleTimeoutMinutes?: number | null;
 }
 
 export interface OtelSetupResult {
@@ -40,32 +42,34 @@ function _transportKeys(amplitude: unknown): unknown[] {
   return [amplitude, a._original, a.amplitude].filter((k) => k != null);
 }
 
+function _selectMapper(warnIfAmbiguous: boolean): SpanEventMapper | null {
+  const owner = getActiveContext()?.amplitude;
+  if (owner != null) {
+    for (const key of _transportKeys(owner)) {
+      const mapper = _mappers.get(key);
+      if (mapper != null) return mapper;
+    }
+    // The active session belongs to a client that did not enable OTEL.
+    return null;
+  }
+  const distinct = new Set(_mappers.values());
+  if (distinct.size === 1) return distinct.values().next().value ?? null;
+  if (warnIfAmbiguous && distinct.size > 1 && !_warnedAmbiguousSpan) {
+    _warnedAmbiguousSpan = true;
+    logger.warn(
+      'OTEL span skipped: several AmplitudeAI clients called enableOtel() and the span ran outside any of their sessions. ' +
+        'Run the work inside agent().session().run() so it is attributed to one client.',
+    );
+  }
+  return null;
+}
+
 const _dispatcher = {
   mapAndTrack(span: OtelSpan): void {
-    const owner = getActiveContext()?.amplitude;
-    if (owner != null) {
-      for (const key of _transportKeys(owner)) {
-        const mapper = _mappers.get(key);
-        if (mapper != null) {
-          mapper.mapAndTrack(span);
-          return;
-        }
-      }
-      // The active session belongs to a client that did not enable OTEL.
-      return;
-    }
-    const distinct = new Set(_mappers.values());
-    if (distinct.size === 1) {
-      for (const mapper of distinct) mapper.mapAndTrack(span);
-      return;
-    }
-    if (distinct.size > 1 && !_warnedAmbiguousSpan) {
-      _warnedAmbiguousSpan = true;
-      logger.warn(
-        'OTEL span skipped: several AmplitudeAI clients called enableOtel() and the span ran outside any of their sessions. ' +
-          'Run the work inside agent().session().run() so it is attributed to one client.',
-      );
-    }
+    _selectMapper(true)?.mapAndTrack(span);
+  },
+  observeStart(span: OtelSpan): void {
+    _selectMapper(false)?.observeStart(span);
   },
 };
 
@@ -110,6 +114,8 @@ export function setupOtel(options: OtelSetupOptions): OtelSetupResult {
     defaultDeviceId: options.defaultDeviceId,
     privacyConfig: options.privacyConfig,
     otelSpanFilter: options.otelSpanFilter,
+    modelAliases: options.modelAliases,
+    idleTimeoutMinutes: options.idleTimeoutMinutes,
   });
 
   for (const key of _transportKeys(options.amplitude)) _mappers.set(key, mapper);

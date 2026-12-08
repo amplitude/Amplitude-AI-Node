@@ -257,13 +257,27 @@ describe('AmplitudeAgentExporter', () => {
       expect(ai.trackAiMessage).toHaveBeenCalledTimes(2);
     });
 
+    it('skips a span with no operation, model, usage or output', (): void => {
+      const ai = createMockAmplitudeAI();
+      const exporter = new AmplitudeAgentExporter({ amplitudeAI: ai as never });
+      const cb = vi.fn();
+
+      exporter.export(
+        [makeGenAISpan({ attributes: { 'gen_ai.system': 'openai' } }) as never],
+        cb,
+      );
+
+      expect(cb).toHaveBeenCalledWith({ code: 0 });
+      expect(ai.trackAiMessage).not.toHaveBeenCalled();
+    });
+
     it('handles spans with missing attributes gracefully', (): void => {
       const ai = createMockAmplitudeAI();
       const exporter = new AmplitudeAgentExporter({ amplitudeAI: ai as never });
       const cb = vi.fn();
 
       const minimalSpan = makeGenAISpan({
-        attributes: { 'gen_ai.system': 'openai' },
+        attributes: { 'gen_ai.system': 'openai', 'gen_ai.usage.input_tokens': 3 },
         spanContext: undefined,
       });
       exporter.export([minimalSpan as never], cb);

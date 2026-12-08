@@ -17,6 +17,7 @@ import {
   PROP_COMPONENT_TYPE,
   PROP_CUSTOMER_ORG_ID,
   PROP_ENV,
+  PROP_IDLE_TIMEOUT_MINUTES,
   PROP_PARENT_AGENT_ID,
   PROP_PARENT_SPAN_ID,
   PROP_PROMPT_ID,
@@ -75,17 +76,12 @@ import {
   EVENT_TYPE_USER_MESSAGE,
   GENAI_AGENT_ID,
   GENAI_AGENT_NAME,
-  GENAI_CACHE_CREATION_INPUT_TOKENS,
-  GENAI_CACHE_READ_INPUT_TOKENS,
-  GENAI_CONVERSATION_ID,
   GENAI_EMBEDDING_DIMENSIONS,
   GENAI_ENDUSER_ID,
   GENAI_ERROR_TYPE,
   GENAI_FINISH_REASONS,
-  GENAI_INPUT_MESSAGES,
   GENAI_INPUT_TOKENS,
   GENAI_OPERATION_NAME,
-  GENAI_OUTPUT_MESSAGES,
   GENAI_OUTPUT_TOKENS,
   GENAI_PROVIDER_NAME,
   GENAI_REASONING_OUTPUT_TOKENS,
@@ -96,15 +92,11 @@ import {
   GENAI_RESPONSE_MODEL,
   GENAI_RESPONSE_ID,
   GENAI_USAGE_COST,
-  GENAI_SYSTEM_INSTRUCTIONS,
   GENAI_TOOL_NAME,
-  OP_CHAT,
   OP_CREATE_AGENT,
   OP_EMBEDDINGS,
   OP_EXECUTE_TOOL,
-  OP_GENERATE_CONTENT,
   OP_INVOKE_AGENT,
-  OP_TEXT_COMPLETION,
   SPAN_KIND_AGENT,
   SPAN_KIND_LLM,
   SPAN_KIND_SESSION,
@@ -116,6 +108,27 @@ import {
   STATSIG_USER_ID,
   statsigSessionId,
 } from './conventions.js';
+import {
+  AGENT_OPERATIONS,
+  MODEL_OPERATIONS,
+  PROP_SESSION_ID_SOURCE,
+  TraceState,
+  USER_ID_ATTR,
+  cacheTokens,
+  deploymentEnvironment,
+  extractAiContent,
+  extractSystemPrompt,
+  extractUserContent,
+  isEventLoopCycle,
+  isStrandsSpan,
+  looksLikeModelCall,
+  pricingModelId,
+  resolveSessionId,
+  toolIo,
+  validateIdleTimeout,
+  warnMissingStrandsSession,
+  withEventContent,
+} from './genai-spans.js';
 
 const logger = getLogger();
 
@@ -147,6 +160,9 @@ export interface OtelSpan {
   parent?: { span_id?: number; spanId?: string };
   parentSpanId?: string;
   events?: OtelSpanEvent[];
+  resource?: { attributes?: Record<string, unknown> };
+  instrumentationScope?: { name?: string };
+  instrumentationLibrary?: { name?: string };
 }
 
 /**
@@ -162,6 +178,18 @@ export interface SpanEventMapperOptions {
   defaultDeviceId?: string | null;
   privacyConfig?: PrivacyConfig | null;
   otelSpanFilter?: OtelSpanFilter;
+  /**
+   * Maps a model ID the SDK cannot price, such as a Bedrock application
+   * inference profile ARN, to the base model ID used for the cost lookup.
+   * `[Agent] Model Name` keeps the span's ID.
+   */
+  modelAliases?: Readonly<Record<string, string>> | null;
+  /**
+   * Sets `[Agent] Session Idle Timeout Minutes` on every mapped event: the
+   * session closes after this many idle minutes (`0`-`129600`), or `-1` to
+   * close only on an explicit Session End.
+   */
+  idleTimeoutMinutes?: number | null;
 }
 
 export class SpanEventMapper {
@@ -170,11 +198,16 @@ export class SpanEventMapper {
   private readonly _defaultDeviceId: string | null;
   private readonly _privacyConfig: PrivacyConfig;
   private readonly _spanFilter: OtelSpanFilter;
+  private readonly _modelAliases: Readonly<Record<string, string>>;
+  private readonly _idleTimeoutMinutes: number | null;
+  private readonly _traceState = new TraceState();
 
   constructor(options: SpanEventMapperOptions) {
     this._amplitude = options.amplitude;
     this._defaultUserId = options.defaultUserId ?? null;
     this._defaultDeviceId = options.defaultDeviceId ?? null;
+    this._modelAliases = { ...(options.modelAliases ?? {}) };
+    this._idleTimeoutMinutes = validateIdleTimeout(options.idleTimeoutMinutes);
     // No config means no consent to capture content.
     this._spanFilter = options.otelSpanFilter === 'all' ? 'all' : 'genai';
     this._privacyConfig =
@@ -190,8 +223,22 @@ export class SpanEventMapper {
     }
   }
 
+  /**
+   * Remember the conversation, user and agent a starting span carries.
+   *
+   * A parent span ends after its children, so its identity is captured at
+   * start for children that carry none of their own.
+   */
+  observeStart(span: OtelSpan): void {
+    try {
+      this._traceState.noteIdentity(this._extractOtelTraceId(span), span.attributes ?? {});
+    } catch (e) {
+      logger.debug(`Failed to read OTEL span identity: ${e}`);
+    }
+  }
+
   private _mapAndTrackInner(span: OtelSpan): void {
-    const attrs: Record<string, unknown> = { ...(span.attributes ?? {}) };
+    let attrs: Record<string, unknown> = { ...(span.attributes ?? {}) };
     if (
       this._spanFilter === 'genai' &&
       !Object.keys(attrs).some(
@@ -200,6 +247,21 @@ export class SpanEventMapper {
     ) {
       return;
     }
+    attrs = withEventContent(span, attrs);
+    const operation = String(attrs[GENAI_OPERATION_NAME] ?? '');
+    const strands = isStrandsSpan(span);
+    const otelTraceKey = this._extractOtelTraceId(span);
+    // Cycle spans carry no model call of their own, and an agent span's
+    // usage repeats its model spans', which already emitted.
+    if (attrs[AMP_EVENT_TYPE] == null && attrs[AMP_SPAN_KIND] == null) {
+      if (isEventLoopCycle(span, attrs)) return;
+      if (
+        AGENT_OPERATIONS.has(operation) &&
+        (strands || this._traceState.hasModelSpan(otelTraceKey))
+      ) {
+        return;
+      }
+    }
     const ctx = getActiveContext();
 
     if (ctx?.trackerManaged) {
@@ -207,7 +269,9 @@ export class SpanEventMapper {
       return;
     }
 
-    const userId = this._resolveUserId(attrs, ctx);
+    const [inheritedSession, inheritedUser, inheritedAgent] =
+      this._traceState.identity(otelTraceKey);
+    const userId = this._resolveUserId(attrs, ctx, inheritedUser);
     const deviceId = ctx?.deviceId ?? this._defaultDeviceId;
     if (!userId && !deviceId) {
       logger.warn('No user_id or device_id available, skipping span mapping');
@@ -223,16 +287,22 @@ export class SpanEventMapper {
       return;
     }
 
-    const sessionId =
-      ctx?.sessionId ??
-      strOrNull(attrs[GENAI_CONVERSATION_ID]) ??
-      statsigSessionId(attrs[STATSIG_CUSTOM_IDS]);
+    // A Statsig AI SDK span carries the conversation in statsig.custom_ids
+    // rather than gen_ai.conversation.id.
+    const [sessionId, sessionSource] = resolveSessionId(ctx?.sessionId, attrs, {
+      extra: [['statsig', statsigSessionId(attrs[STATSIG_CUSTOM_IDS])]],
+      inherited: inheritedSession,
+    });
+    if (strands && !sessionId && MODEL_OPERATIONS.has(operation)) {
+      warnMissingStrandsSession(span);
+    }
     let traceId = ctx?.traceId ?? null;
-    if (!traceId) traceId = this._extractOtelTraceId(span);
+    if (!traceId) traceId = otelTraceKey;
     const turnId = ctx?.nextTurnId() ?? null;
     let agentId = ctx?.agentId ?? strOrNull(attrs[AMP_AGENT_ID]);
     const parentAgentId = ctx?.parentAgentId ?? strOrNull(attrs[AMP_PARENT_AGENT_ID]);
-    const env = ctx?.env ?? strOrNull(attrs[AMP_ENV]);
+    const env =
+      ctx?.env ?? strOrNull(attrs[AMP_ENV]) ?? deploymentEnvironment(span, attrs);
     const customerOrgId = ctx?.customerOrgId ?? strOrNull(attrs[AMP_CUSTOMER_ORG_ID]);
     // Span-level version first; a Statsig config version is a release, so the
     // Statsig AI SDK's prompt version attributes are the vendor fallback.
@@ -254,21 +324,30 @@ export class SpanEventMapper {
     const totalTokens = inputTokens != null || outputTokens != null
       ? (inputTokens ?? 0) + (outputTokens ?? 0)
       : null;
-    const cacheReadInputTokens = safeInt(attrs[GENAI_CACHE_READ_INPUT_TOKENS]);
-    const cacheCreationInputTokens = safeInt(attrs[GENAI_CACHE_CREATION_INPUT_TOKENS]);
+    const [rawCacheRead, rawCacheCreation] = cacheTokens(attrs);
+    const cacheReadInputTokens = safeInt(rawCacheRead);
+    const cacheCreationInputTokens = safeInt(rawCacheCreation);
     const reasoningTokens = safeInt(attrs[GENAI_REASONING_OUTPUT_TOKENS]);
     const finishReasons = attrs[GENAI_FINISH_REASONS];
     const finishReason = Array.isArray(finishReasons) && finishReasons.length > 0
       ? String(finishReasons[0])
       : typeof finishReasons === 'string' ? finishReasons : null;
+    const explicitType = strOrNull(attrs[AMP_EVENT_TYPE]);
+    const isEmbedding =
+      explicitType === EVENT_TYPE_EMBEDDING ||
+      (explicitType == null && operation === OP_EMBEDDINGS);
 
     const latencyMs = this._computeLatencyMs(span);
 
     let costUsd = safeCostFloat(attrs[GENAI_USAGE_COST]);
-    if (costUsd == null && inputTokens != null && outputTokens != null) {
+    const pricingModel =
+      costUsd == null && inputTokens != null && (outputTokens != null || isEmbedding)
+        ? pricingModelId(model, this._modelAliases)
+        : null;
+    if (pricingModel && outputTokens != null) {
       try {
         costUsd = calculateCost({
-          modelName: model,
+          modelName: pricingModel,
           inputTokens: inputTokens ?? 0,
           outputTokens: outputTokens ?? 0,
           reasoningTokens: reasoningTokens ?? 0,
@@ -292,12 +371,12 @@ export class SpanEventMapper {
     const maxTokens = safeInt(attrs[GENAI_REQUEST_MAX_TOKENS]);
     const topP = safeFloat(attrs[GENAI_REQUEST_TOP_P]);
 
-    const userContent = this._extractUserContent(attrs);
-    const aiContent = this._extractAiContent(attrs);
-    const systemPrompt = this._extractSystemPrompt(attrs);
+    const userContent = extractUserContent(attrs);
+    const aiContent = extractAiContent(attrs);
+    const systemPrompt = extractSystemPrompt(attrs);
     const skipAutoUser = (ctx?.skipAutoUserTracking ?? false) || Boolean(attrs[AMP_SKIP_AUTO_USER_TRACKING]);
 
-    const otelAgentId = attrs[GENAI_AGENT_ID];
+    const otelAgentId = attrs[GENAI_AGENT_ID] || inheritedAgent;
     const otelAgentName = attrs[GENAI_AGENT_NAME];
     if (otelAgentId && !agentId) {
       agentId = String(otelAgentId);
@@ -314,6 +393,10 @@ export class SpanEventMapper {
       span,
       sessionContext: ctx,
     });
+    if (sessionSource) extraProps[PROP_SESSION_ID_SOURCE] = sessionSource;
+    if (this._idleTimeoutMinutes != null) {
+      extraProps[PROP_IDLE_TIMEOUT_MINUTES] = this._idleTimeoutMinutes;
+    }
 
     const shared = {
       amplitude: this._amplitude,
@@ -335,25 +418,24 @@ export class SpanEventMapper {
 
     // --- Routing priority ---
     // 1. amplitude.event.type explicit override
-    const explicitType = strOrNull(attrs[AMP_EVENT_TYPE]);
     if (explicitType) {
       this._routeExplicitType(explicitType, attrs, span, shared, extraProps, {
         model, provider, latencyMs, inputTokens, outputTokens, totalTokens,
         cacheReadInputTokens, cacheCreationInputTokens, reasoningTokens, costUsd, isError,
         errorMessage, errorType, finishReason, temperature, maxTokens, topP,
-        userContent, aiContent, systemPrompt, turnId, skipAutoUser,
+        userContent, aiContent, systemPrompt, turnId, skipAutoUser, pricingModel,
       });
       return;
     }
 
     // 2. gen_ai.operation.name → standard GenAI routing
-    const operation = String(attrs[GENAI_OPERATION_NAME] ?? '');
     if (operation) {
       this._routeGenaiOperation(operation, attrs, span, shared, extraProps, {
         model, provider, latencyMs, inputTokens, outputTokens, totalTokens,
         cacheReadInputTokens, cacheCreationInputTokens, reasoningTokens, costUsd, isError,
-        errorMessage, finishReason, temperature, maxTokens, topP,
-        userContent, aiContent, systemPrompt, turnId, skipAutoUser,
+        errorMessage, errorType, finishReason, temperature, maxTokens, topP,
+        userContent, aiContent, systemPrompt, turnId, skipAutoUser, pricingModel,
+        otelTraceKey,
       });
       return;
     }
@@ -365,13 +447,14 @@ export class SpanEventMapper {
         model, provider, latencyMs, inputTokens, outputTokens, totalTokens,
         cacheReadInputTokens, cacheCreationInputTokens, reasoningTokens, costUsd, isError,
         errorMessage, errorType, finishReason, temperature, maxTokens, topP,
-        userContent, aiContent, systemPrompt, turnId,
+        userContent, aiContent, systemPrompt, turnId, pricingModel,
       });
       return;
     }
 
     // 4. Fallback
-    const hasGenai = Object.keys(attrs).some((k) => k.startsWith('gen_ai.'));
+    const hasGenai =
+      Object.keys(attrs).some((k) => k.startsWith('gen_ai.')) && looksLikeModelCall(attrs);
     if (hasGenai) {
       trackAiMessage({
         ...shared,
@@ -489,12 +572,24 @@ export class SpanEventMapper {
     span: OtelSpan,
     shared: Record<string, unknown>,
     extraProps: Record<string, unknown>,
-    fields: RoutingFields & { skipAutoUser: boolean },
+    fields: RoutingFields & {
+      errorType: string | null;
+      skipAutoUser: boolean;
+      otelTraceKey: string | null;
+    },
   ): void {
     const ep = Object.keys(extraProps).length > 0 ? extraProps : undefined;
 
-    if (operation === OP_CHAT || operation === OP_TEXT_COMPLETION || operation === OP_GENERATE_CONTENT) {
-      const emittedUser = Boolean(fields.userContent && !fields.skipAutoUser);
+    if (MODEL_OPERATIONS.has(operation)) {
+      // In a tool loop every model span repeats the history, so a user
+      // message is sent once per trace.
+      this._traceState.markModelSpan(fields.otelTraceKey);
+      const userContent =
+        fields.userContent &&
+        this._traceState.firstUserMessage(fields.otelTraceKey, fields.userContent)
+          ? fields.userContent
+          : null;
+      const emittedUser = Boolean(userContent && !fields.skipAutoUser);
       const userTurn = fields.turnId ?? 1;
       let aiTurn = fields.turnId ?? 2;
       if (emittedUser && fields.turnId != null) {
@@ -504,7 +599,7 @@ export class SpanEventMapper {
       if (emittedUser) {
         trackUserMessage({
           ...shared,
-          messageContent: fields.userContent,
+          messageContent: userContent,
           turnId: userTurn,
           messageSource: messageSourceFor(attrs, shared.parentAgentId),
           eventProperties: ep,
@@ -540,9 +635,11 @@ export class SpanEventMapper {
           toolName = toolName.slice('execute_tool '.length);
         }
       }
+      const [toolInput, toolOutput] = toolIo(span, attrs);
       trackToolCall({
         ...shared, toolName, success: !fields.isError,
         latencyMs: fields.latencyMs, turnId: fields.turnId ?? 1,
+        toolInput, toolOutput,
         errorMessage: fields.errorMessage, eventProperties: ep,
       } as never);
     } else if (operation === OP_INVOKE_AGENT || operation === OP_CREATE_AGENT) {
@@ -558,6 +655,15 @@ export class SpanEventMapper {
         errorMessage: fields.errorMessage, finishReason: fields.finishReason,
         systemPrompt: fields.systemPrompt, temperature: fields.temperature,
         maxOutputTokens: fields.maxTokens, topP: fields.topP,
+        eventProperties: ep,
+      } as never);
+    } else if (!looksLikeModelCall(attrs)) {
+      logger.debug(`GenAI operation ${operation} has no model, usage or output, emitting as Span`);
+      trackSpan({
+        ...shared, spanName: span.name ?? '', latencyMs: fields.latencyMs,
+        isError: fields.isError, errorMessage: fields.errorMessage,
+        errorType: fields.errorType, turnId: fields.turnId,
+        parentSpanId: this._extractParentSpanId(span),
         eventProperties: ep,
       } as never);
     } else {
@@ -744,58 +850,6 @@ export class SpanEventMapper {
   // Content extraction helpers
   // ------------------------------------------------------------------
 
-  private _extractUserContent(attrs: Record<string, unknown>): string | null {
-    const raw = attrs[GENAI_INPUT_MESSAGES];
-    const messages = parseJsonAttr(raw);
-    if (!messages) return null;
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const msg = messages[i] as Record<string, unknown> | undefined;
-      if (msg && msg.role === 'user') return extractTextFromParts(msg);
-    }
-    return null;
-  }
-
-  private _extractAiContent(attrs: Record<string, unknown>): string | null {
-    const raw = attrs[GENAI_OUTPUT_MESSAGES];
-    const messages = parseJsonAttr(raw);
-    if (!messages || messages.length === 0) return null;
-    const first = messages[0] as Record<string, unknown> | undefined;
-    if (first) return extractTextFromParts(first);
-    return null;
-  }
-
-  private _extractSystemPrompt(attrs: Record<string, unknown>): string | null {
-    const rawAttr: unknown = attrs[GENAI_SYSTEM_INSTRUCTIONS];
-    if (rawAttr == null) return null;
-    let items: unknown[];
-    if (typeof rawAttr === 'string') {
-      try {
-        const parsed: unknown = JSON.parse(rawAttr);
-        if (Array.isArray(parsed)) {
-          items = parsed;
-        } else {
-          return rawAttr;
-        }
-      } catch {
-        return rawAttr;
-      }
-    } else if (Array.isArray(rawAttr)) {
-      items = rawAttr;
-    } else {
-      return null;
-    }
-    const parts: string[] = [];
-    for (const item of items) {
-      if (typeof item === 'object' && item != null && 'content' in item) {
-        const content = (item as Record<string, unknown>).content;
-        if (content) parts.push(String(content));
-      } else if (typeof item === 'string') {
-        parts.push(item);
-      }
-    }
-    return parts.length > 0 ? parts.join('\n') : null;
-  }
-
   private _extractIoState(attrs: Record<string, unknown>): [unknown, unknown] {
     const rawInput = attrs[AMP_INPUT_STATE];
     const rawOutput = attrs[AMP_OUTPUT_STATE];
@@ -806,14 +860,20 @@ export class SpanEventMapper {
   // Resolution helpers
   // ------------------------------------------------------------------
 
-  private _resolveUserId(attrs: Record<string, unknown>, ctx: SessionContext | null): string | null {
+  private _resolveUserId(
+    attrs: Record<string, unknown>,
+    ctx: SessionContext | null,
+    inherited: string | null,
+  ): string | null {
     if (ctx?.userId) return ctx.userId;
     const enduser = attrs[GENAI_ENDUSER_ID];
     if (enduser) return String(enduser);
+    const userAttr = strOrNull(attrs[USER_ID_ATTR]);
+    if (userAttr) return userAttr;
     // A Statsig AI SDK span carries the user as statsig.user_id and no enduser.id.
     const statsigUser = strOrNull(attrs[STATSIG_USER_ID]);
     if (statsigUser) return statsigUser;
-    return this._defaultUserId;
+    return inherited ?? this._defaultUserId;
   }
 
   private _extractOtelTraceId(span: OtelSpan): string | null {
@@ -920,6 +980,7 @@ interface RoutingFields {
   aiContent: string | null;
   systemPrompt: string | null;
   turnId: number | null;
+  pricingModel: string | null;
 }
 
 function messageSourceFor(attrs: Record<string, unknown>, parentAgentId: unknown): string {
@@ -955,10 +1016,10 @@ function safeCostFloat(value: unknown): number | null {
 
 function resolveEmbeddingCostUsd(fields: RoutingFields): number | null {
   if (fields.costUsd != null) return fields.costUsd;
-  if (fields.inputTokens == null) return null;
+  if (fields.inputTokens == null || fields.pricingModel == null) return null;
   try {
     return calculateCost({
-      modelName: fields.model,
+      modelName: fields.pricingModel,
       inputTokens: fields.inputTokens,
       outputTokens: 0,
       defaultProvider:
@@ -967,20 +1028,6 @@ function resolveEmbeddingCostUsd(fields: RoutingFields): number | null {
   } catch {
     return null;
   }
-}
-
-function parseJsonAttr(value: unknown): unknown[] | null {
-  if (value == null) return null;
-  if (Array.isArray(value)) return value;
-  if (typeof value === 'string') {
-    try {
-      const parsed = JSON.parse(value);
-      if (Array.isArray(parsed)) return parsed;
-    } catch {
-      // not JSON array
-    }
-  }
-  return null;
 }
 
 function parseJsonOrPassthrough(value: unknown): unknown {
@@ -993,21 +1040,6 @@ function parseJsonOrPassthrough(value: unknown): unknown {
     }
   }
   return value;
-}
-
-function extractTextFromParts(msg: Record<string, unknown>): string | null {
-  const content = msg.content;
-  if (typeof content === 'string') return content;
-  const parts = msg.parts;
-  if (!Array.isArray(parts)) return null;
-  const textParts: string[] = [];
-  for (const part of parts) {
-    if (typeof part === 'object' && part != null && (part as Record<string, unknown>).type === 'text') {
-      const text = (part as Record<string, unknown>).content;
-      if (text) textParts.push(String(text));
-    }
-  }
-  return textParts.length > 0 ? textParts.join('\n') : null;
 }
 
 function asStateRecord(value: unknown): Record<string, unknown> | null {

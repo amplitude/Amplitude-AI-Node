@@ -76,7 +76,7 @@ The callback still determines detection coverage. Test it with your actual data 
 ## Verify before sending
 
 1. In a non-production test, use an in-memory exporter as the delegate and inspect the serialized outgoing OTLP payload. Do not log real raw customer content.
-2. Put synthetic canaries in a user message, response, tool arguments/results, system instructions, memory query/result/write, nested memory metadata, error text and a custom attribute. Confirm prohibited values are absent from the complete serialized export, not just the transcript.
+2. Put synthetic canaries in a user message, response, tool arguments/results, system instructions, memory query/result/write, nested memory metadata, error text and a custom attribute. Confirm prohibited values are absent from the payload: the complete serialized export, not just the transcript.
 3. Test malformed JSON, a failing callback, images, a new unexpected field and approved identity/usage values. Confirm omissions are observable and conversation/session IDs remain stable.
 4. Check every configured exporter so a second raw pipeline cannot bypass this wrapper. Then follow the two-turn Live Events check in the Strands guide.
 

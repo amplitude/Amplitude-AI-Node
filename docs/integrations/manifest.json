@@ -310,7 +310,7 @@
       "url": "https://github.com/amplitude/Amplitude-AI-Node/blob/main/docs/integrations/strands.md",
       "raw_url": "https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/strands.md",
       "ingestion_paths": ["otlp"],
-      "last_verified": "2026-10-14"
+      "last_verified": "2026-12-07"
     },
     {
       "id": "google-adk",
