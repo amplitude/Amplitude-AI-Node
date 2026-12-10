@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.36.1
+
+### Security
+- Remediated supply-chain findings in dev/transitive dependencies: bumped `@duckdb/node-api` (devDependency) to `2.0.1-r.1` (`GHSA-cust-0000-0034`) and added `ws` override `>=8.23.0 <9.0.0` (`CVE-2026-140009`).
+
 ## 0.36.0
 
 ### Behavior change
