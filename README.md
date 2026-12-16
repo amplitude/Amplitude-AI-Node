@@ -164,7 +164,7 @@ const ai = new AmplitudeAI({
 // Prints: [amplitude-ai] [Agent] AI Response | model=gpt-4o | tokens=847 | cost=$0.0042 | latency=1,203ms
 ```
 
-> **Tip:** Call `enableLivePriceUpdates()` at startup so cost tracking stays accurate when new models are released. See [Cache-Aware Cost Tracking](#cache-aware-cost-tracking).
+> **Tip:** Opt into runtime price updates from the third-party genai-prices catalog by calling `enableLivePriceUpdates()` at startup. See [Cache-Aware Cost Tracking](#cache-aware-cost-tracking).
 
 ### Current Limitations
 
@@ -982,7 +982,7 @@ s.trackAiMessage(response.content, 'gpt-4o', 'openai', latencyMs, {
 > enableLivePriceUpdates(); // fetches latest prices from genai-prices GitHub repo hourly
 > ```
 >
-> This makes periodic HTTPS requests to `raw.githubusercontent.com` (~26 KB each). Only enable in environments where outbound network access is permitted.
+> This downloads the third-party price catalog from `raw.githubusercontent.com` at runtime, with a 2 MiB limit per update. Only enable in environments where outbound network access is permitted.
 
 ## Semantic Cache Tracking
 
