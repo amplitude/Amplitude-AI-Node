@@ -23,12 +23,14 @@ import {
   cacheTokens,
   deploymentEnvironment,
   extractAiContent,
+  extractSpanError,
   extractSystemPrompt,
   extractUserContent,
   isEventLoopCycle,
   isStrandsSpan,
   looksLikeModelCall,
   pricingModelId,
+  pricingProvider,
   resolveSessionId,
   toolIo,
   validateIdleTimeout,
@@ -208,7 +210,7 @@ export class AmplitudeAgentExporter {
     const startNanos = Number(span.startTimeUnixNano ?? 0);
     const endNanos = Number(span.endTimeUnixNano ?? 0);
     const latencyMs = (endNanos - startNanos) / 1_000_000;
-    const isError = span.status?.code === 2;
+    const { isError, errorType, errorMessage } = extractSpanError(span, attrs, operation);
     if (!claimSpan(this._ai.amplitude, spanCtx?.traceId, spanCtx?.spanId)) {
       return;
     }
@@ -273,8 +275,7 @@ export class AmplitudeAgentExporter {
       (outputTokens != null || isEmbedding)
         ? pricingModelId(modelName, this._modelAliases)
         : null;
-    const defaultProvider =
-      providerName && providerName !== 'unknown' ? providerName : undefined;
+    const defaultProvider = pricingProvider(providerName, modelName);
 
     if (TOOL_OPERATIONS.has(operation)) {
       const [toolInput, toolOutput] = toolIo(span, attrs);
@@ -289,7 +290,8 @@ export class AmplitudeAgentExporter {
           toolInput ??
           undefined,
         output: attrs['gen_ai.response.text'] ?? toolOutput ?? undefined,
-        errorMessage: isError ? span.status?.message : undefined,
+        errorMessage: errorMessage ?? undefined,
+        errorType: errorType ?? undefined,
       });
       return;
     }
@@ -382,7 +384,8 @@ export class AmplitudeAgentExporter {
         attrs['gen_ai.response.finish_reasons'],
       ),
       isError,
-      errorMessage: isError ? span.status?.message : undefined,
+      errorMessage: errorMessage ?? undefined,
+      errorType: errorType ?? undefined,
       systemPrompt: extractSystemPrompt(attrs),
       temperature: _toOtelNumber(attrs['gen_ai.request.temperature']),
       maxOutputTokens: _toOtelNumber(attrs['gen_ai.request.max_tokens']),

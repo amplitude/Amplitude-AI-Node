@@ -1,5 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { PrivacyConfig } from '../../src/core/privacy.js';
+import { extractSpanError, pricingProvider } from '../../src/otel/genai-spans.js';
 import { SpanEventMapper, type OtelSpan } from '../../src/otel/mapper.js';
+import { calculateCost } from '../../src/utils/costs.js';
 import {
   AMP_EVENT_TYPE,
   AMP_MESSAGE_SOURCE,
@@ -11,8 +14,10 @@ import {
   AMP_GIT_SHA,
   AMP_TAGS,
   AMP_SKIP_AUTO_USER_TRACKING,
+  GENAI_ERROR_TYPE,
   GENAI_OPERATION_NAME,
   GENAI_PROVIDER_NAME,
+  GENAI_REQUEST_MODEL,
   GENAI_RESPONSE_ID,
   GENAI_RESPONSE_MODEL,
   GENAI_INPUT_TOKENS,
@@ -22,6 +27,7 @@ import {
   GENAI_REASONING_OUTPUT_TOKENS,
   GENAI_USAGE_COST,
   GENAI_TOOL_NAME,
+  GENAI_TOOL_STATUS,
   GENAI_INPUT_MESSAGES,
   GENAI_OUTPUT_MESSAGES,
   GENAI_EMBEDDING_DIMENSIONS,
@@ -524,5 +530,185 @@ describe('SpanEventMapper', () => {
     mapper.mapAndTrack(span);
     const event = amplitude.track.mock.calls[0]?.[0];
     expect(event?.event_properties?.['[Agent] Latency Ms']).toBe(200);
+  });
+
+  // --- Strands tool errors and framework provider pricing ---
+
+  describe('Strands tool errors and framework provider pricing', () => {
+    const ARN =
+      'arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/fixtureprofile';
+
+    it.each([
+      ['strands-agents', 'amazon.nova-micro-v1:0', 'bedrock'],
+      ['strands-agents', 'us.anthropic.claude-sonnet-5-v1:0', 'bedrock'],
+      ['strands-agents', ARN, 'bedrock'],
+      ['STRANDS-AGENTS', 'amazon.nova-micro-v1:0', 'bedrock'],
+      ['unknown', ARN, 'bedrock'],
+      ['strands-agents', 'claude-sonnet-5', undefined],
+      ['unknown', 'gpt-4o', undefined],
+      [null, 'gpt-4o', undefined],
+      [undefined, 'gpt-4o', undefined],
+      ['openai', 'gpt-4o', 'openai'],
+      ['bedrock', 'anthropic.claude-sonnet-4-6', 'bedrock'],
+      ['aws.bedrock', ARN, 'bedrock'],
+    ])('pricingProvider(%s, %s) -> %s', (provider, model, expected) => {
+      expect(pricingProvider(provider, model)).toBe(expected);
+    });
+
+    it('prices bare Bedrock model ID under strands-agents at Bedrock rates (no mocks)', () => {
+      const cost = calculateCost({
+        modelName: 'amazon.nova-micro-v1:0',
+        inputTokens: 1_000_000,
+        outputTokens: 1_000_000,
+        defaultProvider: pricingProvider('strands-agents', 'amazon.nova-micro-v1:0'),
+      });
+      expect(cost).not.toBeNull();
+      expect(cost!).toBeGreaterThan(0);
+
+      expect(
+        calculateCost({
+          modelName: 'amazon.nova-micro-v1:0',
+          inputTokens: 1_000_000,
+          outputTokens: 1_000_000,
+          defaultProvider: 'strands-agents',
+        }),
+      ).toBeNull();
+    });
+
+    it('maps strands-agents chat span with bare Bedrock model ID to positive cost', () => {
+      const span = makeSpan(
+        {
+          [GENAI_OPERATION_NAME]: OP_CHAT,
+          [GENAI_PROVIDER_NAME]: 'strands-agents',
+          [GENAI_REQUEST_MODEL]: 'amazon.nova-micro-v1:0',
+          [GENAI_INPUT_TOKENS]: 100_000,
+          [GENAI_OUTPUT_TOKENS]: 10_000,
+        },
+        'chat',
+      );
+      mapper.mapAndTrack(span);
+      const event = amplitude.track.mock.calls[0]?.[0];
+      expect(event?.event_type).toBe('[Agent] AI Response');
+      expect(event?.event_properties?.['[Agent] Cost USD']).toBeGreaterThan(0);
+    });
+
+    it('maps strands-agents chat span with unaliased profile ARN to no cost', () => {
+      const span = makeSpan(
+        {
+          [GENAI_OPERATION_NAME]: OP_CHAT,
+          [GENAI_PROVIDER_NAME]: 'strands-agents',
+          [GENAI_REQUEST_MODEL]: ARN,
+          [GENAI_INPUT_TOKENS]: 100_000,
+          [GENAI_OUTPUT_TOKENS]: 10_000,
+        },
+        'chat',
+      );
+      mapper.mapAndTrack(span);
+      const event = amplitude.track.mock.calls[0]?.[0];
+      expect(event?.event_type).toBe('[Agent] AI Response');
+      expect(event?.event_properties?.['[Agent] Cost USD']).toBeUndefined();
+    });
+
+    it('marks execute_tool span failed when gen_ai.tool.status is error without error.type', () => {
+      const fullMapper = new SpanEventMapper({
+        amplitude: amplitude as never,
+        defaultUserId: 'default-user',
+        privacyConfig: new PrivacyConfig({ contentMode: 'full', redactPii: false }),
+      });
+      const span: OtelSpan = {
+        ...makeSpan(
+          {
+            [GENAI_OPERATION_NAME]: OP_EXECUTE_TOOL,
+            [GENAI_TOOL_NAME]: 'get_balance',
+            [GENAI_TOOL_STATUS]: 'error',
+          },
+          'execute_tool get_balance',
+        ),
+        status: { code: 2, message: 'Tool failed: missing account_id' },
+      };
+      fullMapper.mapAndTrack(span);
+      const event = amplitude.track.mock.calls[0]?.[0];
+      expect(event?.event_type).toBe('[Agent] Tool Call');
+      expect(event?.event_properties?.['[Agent] Tool Success']).toBe(false);
+      expect(event?.event_properties?.['[Agent] Error Message']).toBe(
+        'Tool failed: missing account_id',
+      );
+      expect(event?.event_properties?.['[Agent] Error Type']).toBeUndefined();
+    });
+
+    it('marks execute_tool span failed from gen_ai.tool.status=error alone', () => {
+      const span = makeSpan(
+        {
+          [GENAI_OPERATION_NAME]: OP_EXECUTE_TOOL,
+          [GENAI_TOOL_NAME]: 'get_balance',
+          [GENAI_TOOL_STATUS]: 'error',
+        },
+        'execute_tool get_balance',
+      );
+      mapper.mapAndTrack(span);
+      const event = amplitude.track.mock.calls[0]?.[0];
+      expect(event?.event_type).toBe('[Agent] Tool Call');
+      expect(event?.event_properties?.['[Agent] Tool Success']).toBe(false);
+    });
+
+    it('treats gen_ai.tool.status=success as successful', () => {
+      const span = makeSpan(
+        {
+          [GENAI_OPERATION_NAME]: OP_EXECUTE_TOOL,
+          [GENAI_TOOL_NAME]: 'get_balance',
+          [GENAI_TOOL_STATUS]: 'success',
+        },
+        'execute_tool get_balance',
+      );
+      mapper.mapAndTrack(span);
+      const event = amplitude.track.mock.calls[0]?.[0];
+      expect(event?.event_type).toBe('[Agent] Tool Call');
+      expect(event?.event_properties?.['[Agent] Tool Success']).toBe(true);
+    });
+
+    it('marks chat span failed on ERROR status without error.type and passes errorType when set', () => {
+      const fullMapper = new SpanEventMapper({
+        amplitude: amplitude as never,
+        defaultUserId: 'default-user',
+        privacyConfig: new PrivacyConfig({ contentMode: 'full', redactPii: false }),
+      });
+      const span: OtelSpan = {
+        ...makeSpan(
+          {
+            [GENAI_OPERATION_NAME]: OP_CHAT,
+            [GENAI_REQUEST_MODEL]: 'gpt-4o',
+            [GENAI_ERROR_TYPE]: 'RateLimitError',
+          },
+          'chat',
+        ),
+        status: { code: 2, message: 'Throttled' },
+      };
+      fullMapper.mapAndTrack(span);
+      const event = amplitude.track.mock.calls[0]?.[0];
+      expect(event?.event_type).toBe('[Agent] AI Response');
+      expect(event?.event_properties?.['[Agent] Is Error']).toBe(true);
+      expect(event?.event_properties?.['[Agent] Error Message']).toBe('Throttled');
+      expect(event?.event_properties?.['[Agent] Error Type']).toBe('RateLimitError');
+    });
+
+    it('extractSpanError falls back to last exception event and ignores non-string values', () => {
+      const result = extractSpanError(
+        {
+          status: { code: 2, message: 123 as unknown as string },
+          events: [
+            { name: 'exception', attributes: { 'exception.message': 'first' } },
+            { name: 'exception', attributes: { 'exception.message': 'second' } },
+            { name: 'exception', attributes: { 'exception.message': { bad: true } } },
+          ],
+        },
+        {},
+        OP_CHAT,
+      );
+      expect(result).toEqual({
+        isError: true,
+        errorType: null,
+        errorMessage: 'second',
+      });
+    });
   });
 });

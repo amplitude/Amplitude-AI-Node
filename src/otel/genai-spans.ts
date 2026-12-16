@@ -9,17 +9,21 @@
 
 import { createHash } from 'node:crypto';
 import { parseBedrockArn } from '../providers/bedrock-pricing.js';
+import { BEDROCK_MODEL_ID_RE } from '../utils/costs.js';
 import { getLogger } from '../utils/logger.js';
 import {
   GENAI_CACHE_CREATION_INPUT_TOKENS,
   GENAI_CACHE_READ_INPUT_TOKENS,
   GENAI_CONVERSATION_ID,
   GENAI_ENDUSER_ID,
+  GENAI_ERROR_TYPE,
   GENAI_INPUT_MESSAGES,
   GENAI_OUTPUT_MESSAGES,
   GENAI_SYSTEM_INSTRUCTIONS,
+  GENAI_TOOL_STATUS,
   OP_CHAT,
   OP_CREATE_AGENT,
+  OP_EXECUTE_TOOL,
   OP_GENERATE_CONTENT,
   OP_INVOKE_AGENT,
   OP_TEXT_COMPLETION,
@@ -78,6 +82,12 @@ const IDLE_TIMEOUT_MAX_MINUTES = 129600;
 /** The span fields these helpers read; both inbound paths' span shapes satisfy it. */
 export interface GenAiSpanLike {
   name?: string;
+  status?: {
+    code?: number;
+    message?: string;
+    status_code?: number;
+    description?: string;
+  };
   events?: ReadonlyArray<{ name?: string; attributes?: Record<string, unknown> }>;
   resource?: { attributes?: Record<string, unknown> };
   instrumentationScope?: { name?: string };
@@ -497,4 +507,105 @@ export function pricingModelId(
     `Cost unavailable for Bedrock inference profile ARN ${model}; set modelAliases={ [arn]: "<base model id>" } on AmplitudeAgentExporter(...) or enableOtel(...)`,
   );
   return null;
+}
+
+// Framework names that instrumentation such as Strands writes to gen_ai.provider.name.
+// They name the framework, not the model host, so they cannot scope a price.
+const NON_MODEL_PROVIDERS: ReadonlySet<string> = new Set(['unknown', 'strands-agents']);
+
+function isBedrockModel(model: string | null | undefined): boolean {
+  if (!model) return false;
+  return parseBedrockArn(model) != null || BEDROCK_MODEL_ID_RE.test(model);
+}
+
+/**
+ * The `defaultProvider` to price `rawModel` with.
+ *
+ * `provider` is kept when it names a model host. `aws.bedrock` (the OTel name
+ * for Bedrock) maps to `bedrock`, which genai-prices resolves to `aws`. A
+ * framework name or `unknown` becomes `'bedrock'` for a Bedrock model, so
+ * Bedrock rates apply. Other models get `undefined`, as before.
+ */
+export function pricingProvider(
+  provider: string | null | undefined,
+  rawModel: string | null | undefined,
+): string | undefined {
+  if (provider && !NON_MODEL_PROVIDERS.has(provider.toLowerCase())) {
+    return provider.toLowerCase() === 'aws.bedrock' ? 'bedrock' : provider;
+  }
+  return isBedrockModel(rawModel) ? 'bedrock' : undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Error detection
+// ---------------------------------------------------------------------------
+
+const OTEL_STATUS_CODE_ERROR = 2;
+
+/**
+ * The span status message/description, else the last exception event message.
+ *
+ * Only real strings count, so non-string values are ignored.
+ */
+export function extractErrorMessage(span: GenAiSpanLike): string | null {
+  const status = span.status;
+  if (status) {
+    if (typeof status.message === 'string' && status.message.length > 0) {
+      return status.message;
+    }
+    if (typeof status.description === 'string' && status.description.length > 0) {
+      return status.description;
+    }
+  }
+  const events = span.events ?? [];
+  for (let i = events.length - 1; i >= 0; i--) {
+    const evt = events[i];
+    if (evt?.name === 'exception') {
+      const msg = evt.attributes?.['exception.message'];
+      if (typeof msg === 'string' && msg.length > 0) {
+        return msg;
+      }
+    }
+  }
+  return null;
+}
+
+function hasErrorStatus(span: GenAiSpanLike): boolean {
+  return (
+    span.status?.code === OTEL_STATUS_CODE_ERROR ||
+    span.status?.status_code === OTEL_STATUS_CODE_ERROR
+  );
+}
+
+export interface SpanErrorInfo {
+  isError: boolean;
+  errorType: string | null;
+  errorMessage: string | null;
+}
+
+/**
+ * Whether a GenAI span failed, with its `error.type` and message.
+ *
+ * A span fails when it has `error.type`, an OTel ERROR status, or, on
+ * `execute_tool` spans, `gen_ai.tool.status == "error"`. Strands sets
+ * ERROR status without `error.type` when a tool returns an error result.
+ */
+export function extractSpanError(
+  span: GenAiSpanLike,
+  attrs: Attrs,
+  operation: string | null | undefined,
+): SpanErrorInfo {
+  const rawType = attrs[GENAI_ERROR_TYPE];
+  const errorType = rawType ? String(rawType) : null;
+  const toolFailed =
+    operation === OP_EXECUTE_TOOL &&
+    String(attrs[GENAI_TOOL_STATUS] ?? '').toLowerCase() === 'error';
+  if (errorType == null && !toolFailed && !hasErrorStatus(span)) {
+    return { isError: false, errorType: null, errorMessage: null };
+  }
+  return {
+    isError: true,
+    errorType,
+    errorMessage: extractErrorMessage(span) ?? errorType,
+  };
 }

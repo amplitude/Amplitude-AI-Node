@@ -78,7 +78,6 @@ import {
   GENAI_AGENT_NAME,
   GENAI_EMBEDDING_DIMENSIONS,
   GENAI_ENDUSER_ID,
-  GENAI_ERROR_TYPE,
   GENAI_FINISH_REASONS,
   GENAI_INPUT_TOKENS,
   GENAI_OPERATION_NAME,
@@ -117,12 +116,14 @@ import {
   cacheTokens,
   deploymentEnvironment,
   extractAiContent,
+  extractSpanError,
   extractSystemPrompt,
   extractUserContent,
   isEventLoopCycle,
   isStrandsSpan,
   looksLikeModelCall,
   pricingModelId,
+  pricingProvider,
   resolveSessionId,
   toolIo,
   validateIdleTimeout,
@@ -353,20 +354,14 @@ export class SpanEventMapper {
           reasoningTokens: reasoningTokens ?? 0,
           cacheReadInputTokens: cacheReadInputTokens ?? 0,
           cacheCreationInputTokens: cacheCreationInputTokens ?? 0,
-          defaultProvider: provider !== 'unknown' ? provider : undefined,
+          defaultProvider: pricingProvider(provider, model),
         });
       } catch {
         // cost calculation best-effort
       }
     }
 
-    // SpanStatusCode.ERROR = 2 per OTEL spec
-    const SPAN_STATUS_ERROR = 2;
-    const isError = Boolean(attrs[GENAI_ERROR_TYPE]) || span.status?.code === SPAN_STATUS_ERROR;
-    const errorMessage = isError
-      ? String(attrs[GENAI_ERROR_TYPE] ?? span.status?.message ?? '')
-      : null;
-    const errorType = attrs[GENAI_ERROR_TYPE] ? String(attrs[GENAI_ERROR_TYPE]) : null;
+    const { isError, errorType, errorMessage } = extractSpanError(span, attrs, operation);
     const temperature = safeFloat(attrs[GENAI_REQUEST_TEMPERATURE]);
     const maxTokens = safeInt(attrs[GENAI_REQUEST_MAX_TOKENS]);
     const topP = safeFloat(attrs[GENAI_REQUEST_TOP_P]);
@@ -472,6 +467,7 @@ export class SpanEventMapper {
         totalCostUsd: costUsd,
         isError,
         errorMessage,
+        errorType,
         finishReason,
         eventProperties: Object.keys(extraProps).length > 0 ? extraProps : undefined,
       });
@@ -524,7 +520,8 @@ export class SpanEventMapper {
         cacheCreationInputTokens: fields.cacheCreationInputTokens,
         reasoningTokens: fields.reasoningTokens,
         totalCostUsd: fields.costUsd, isError: fields.isError,
-        errorMessage: fields.errorMessage, finishReason: fields.finishReason,
+        errorMessage: fields.errorMessage, errorType: fields.errorType,
+        finishReason: fields.finishReason,
         systemPrompt: fields.systemPrompt, temperature: fields.temperature,
         maxOutputTokens: fields.maxTokens, topP: fields.topP,
         eventProperties: ep,
@@ -614,7 +611,8 @@ export class SpanEventMapper {
         cacheCreationInputTokens: fields.cacheCreationInputTokens,
         reasoningTokens: fields.reasoningTokens,
         totalCostUsd: fields.costUsd, isError: fields.isError,
-        errorMessage: fields.errorMessage, finishReason: fields.finishReason,
+        errorMessage: fields.errorMessage, errorType: fields.errorType,
+        finishReason: fields.finishReason,
         systemPrompt: fields.systemPrompt, temperature: fields.temperature,
         maxOutputTokens: fields.maxTokens, topP: fields.topP,
         eventProperties: ep,
@@ -640,7 +638,8 @@ export class SpanEventMapper {
         ...shared, toolName, success: !fields.isError,
         latencyMs: fields.latencyMs, turnId: fields.turnId ?? 1,
         toolInput, toolOutput,
-        errorMessage: fields.errorMessage, eventProperties: ep,
+        errorMessage: fields.errorMessage, errorType: fields.errorType,
+        eventProperties: ep,
       } as never);
     } else if (operation === OP_INVOKE_AGENT || operation === OP_CREATE_AGENT) {
       trackAiMessage({
@@ -652,7 +651,8 @@ export class SpanEventMapper {
         cacheCreationInputTokens: fields.cacheCreationInputTokens,
         reasoningTokens: fields.reasoningTokens,
         totalCostUsd: fields.costUsd, isError: fields.isError,
-        errorMessage: fields.errorMessage, finishReason: fields.finishReason,
+        errorMessage: fields.errorMessage, errorType: fields.errorType,
+        finishReason: fields.finishReason,
         systemPrompt: fields.systemPrompt, temperature: fields.temperature,
         maxOutputTokens: fields.maxTokens, topP: fields.topP,
         eventProperties: ep,
@@ -676,7 +676,8 @@ export class SpanEventMapper {
         cacheCreationInputTokens: fields.cacheCreationInputTokens,
         reasoningTokens: fields.reasoningTokens,
         totalCostUsd: fields.costUsd, isError: fields.isError,
-        errorMessage: fields.errorMessage, finishReason: fields.finishReason,
+        errorMessage: fields.errorMessage, errorType: fields.errorType,
+        finishReason: fields.finishReason,
         eventProperties: ep,
       } as never);
     }
@@ -730,7 +731,8 @@ export class SpanEventMapper {
         cacheCreationInputTokens: fields.cacheCreationInputTokens,
         reasoningTokens: fields.reasoningTokens,
         totalCostUsd: fields.costUsd, isError: fields.isError,
-        errorMessage: fields.errorMessage, finishReason: fields.finishReason,
+        errorMessage: fields.errorMessage, errorType: fields.errorType,
+        finishReason: fields.finishReason,
         systemPrompt: fields.systemPrompt, temperature: fields.temperature,
         maxOutputTokens: fields.maxTokens, topP: fields.topP,
         eventProperties: ep,
@@ -1022,8 +1024,7 @@ function resolveEmbeddingCostUsd(fields: RoutingFields): number | null {
       modelName: fields.pricingModel,
       inputTokens: fields.inputTokens,
       outputTokens: 0,
-      defaultProvider:
-        fields.provider !== 'unknown' ? fields.provider : undefined,
+      defaultProvider: pricingProvider(fields.provider, fields.model),
     });
   } catch {
     return null;

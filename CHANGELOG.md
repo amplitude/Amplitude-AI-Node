@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **Strands cost on `AmplitudeAgentExporter` and `enableOtel()`.** A span whose `gen_ai.provider.name` is a framework name (`strands-agents`) or `unknown` now prices a Bedrock model ID or Bedrock application inference profile ARN at Bedrock rates, instead of recording no cost. Model hosts such as `bedrock` or `openai` are unchanged.
+- **Failed tools and model calls on `AmplitudeAgentExporter` and `enableOtel()`.** A span with an ERROR status, or an `execute_tool` span with `gen_ai.tool.status == "error"` (Strands), now records `Tool Success = false` / `Is Error = true` even without `error.type`, and passes `errorType` through when present. The error message comes from the span status message/description, then the last exception event.
+
 ## 0.36.1
 
 ### Security
