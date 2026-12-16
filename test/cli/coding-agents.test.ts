@@ -12,6 +12,7 @@ import {
   runCodingAgentsDoctor,
   runCodingAgentsInit,
 } from '../../src/cli/coding-agents.js';
+import { REPO_SETTINGS_PATH } from '../../src/cli/local-env.js';
 import { runDoctor } from '../../src/cli/doctor.js';
 import {
   OUTCOMES_WORKFLOW_SHA256,
@@ -188,10 +189,10 @@ describe('coding-agents init', () => {
     expect(readFileSync(join(repo, '.codex/hooks.json'), 'utf8')).not.toContain(SECRET);
 
     const localEnv = join(repo, '.amplitude-ai/local.env');
-    expect(parseLocalEnv(readFileSync(localEnv, 'utf8'))).toEqual({
+    expect(parseLocalEnv(readFileSync(localEnv, 'utf8'))).toEqual({ AMPLITUDE_AI_API_KEY: SECRET });
+    expect(readJson(REPO_SETTINGS_PATH)).toEqual({
       AMPLITUDE_SERVER_ZONE: 'US',
       AMPLITUDE_AI_CONTENT_MODE: 'metadata_only',
-      AMPLITUDE_AI_API_KEY: SECRET,
     });
     expect(statSync(localEnv).mode & 0o777).toBe(0o600);
     expect(git('check-ignore', '.amplitude-ai/local.env')).toBe('.amplitude-ai/local.env');
@@ -274,7 +275,7 @@ describe('coding-agents init', () => {
   });
 
   it('resolves the region from --region, then $AMPLITUDE_REGION, then the previous init, then us', () => {
-    const zone = () => parseLocalEnv(readFileSync(join(repo, '.amplitude-ai/local.env'), 'utf8')).AMPLITUDE_SERVER_ZONE;
+    const zone = () => readJson(REPO_SETTINGS_PATH).AMPLITUDE_SERVER_ZONE;
     const logsEndpoint = () => readJson('.claude/settings.json').env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT as string;
 
     expect(init({ harnesses: ['codex', 'claude-code'] }).region).toBe('us');
@@ -286,6 +287,7 @@ describe('coding-agents init', () => {
     expect(init({ harnesses: ['codex'], region: 'eu', env: { AMPLITUDE_REGION: 'us' } }).region).toBe('eu');
 
     rmSync(join(repo, '.amplitude-ai'), { recursive: true });
+    rmSync(join(repo, REPO_SETTINGS_PATH));
     expect(init({ harnesses: ['claude-code'] }).region).toBe('eu');
     mkdirSync(join(repo, '.amplitude-ai'));
     writeFileSync(join(repo, '.amplitude-ai/local.env'), 'AMPLITUDE_REGION=US\n');
@@ -299,15 +301,72 @@ describe('coding-agents init', () => {
     expect(readJson('.gemini/settings.json').telemetry.otlpEndpoint).toContain('api.eu.amplitude.com');
   });
 
-  it('prints a goose env block with a key placeholder only', () => {
+  it('prints a scoped goose wrapper without the API key', () => {
     const result = init({ harnesses: ['goose'], apiKey: SECRET });
     const goose = result.instructions.find((l) => l.startsWith('goose'))!;
     expect(goose).toContain('OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=https://api.amplitude.com/otlp/v1/traces');
-    expect(goose).toContain('Authorization=Bearer%20<AMPLITUDE_AI_API_KEY>');
+    expect(goose).toContain('Authorization=Bearer%20$key');
+    expect(goose).toContain('command goose "$@"');
+    expect(goose).not.toMatch(/^\s*export OTEL_/m);
     expect(goose).toContain('OTEL_SERVICE_NAME=goose');
     expect(goose).toContain('OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true');
     expect(JSON.stringify(result)).not.toContain(SECRET);
     expect(existsSync(join(repo, '.claude'))).toBe(false);
+  });
+
+  it.each(['claude-code', 'gemini', 'codex', 'cursor'] as const)(
+    'retains the %s content mode when re-running without --privacy',
+    (harness) => {
+      init({ harnesses: [harness], privacy: 'metadata', region: 'eu' });
+      rmSync(join(repo, '.amplitude-ai'), { recursive: true, force: true });
+      expect(init({ harnesses: [harness], apiKey: SECRET })).toMatchObject({ region: 'eu', privacy: 'metadata' });
+      const changed = init({ harnesses: [harness], privacy: 'full' });
+      expect(changed.privacy).toBe('full');
+      expect(changed.warnings).toContain('Content mode changed from metadata to full.');
+    },
+  );
+
+  it('uses repository settings as defaults and preserves explicit environment settings', () => {
+    init({ harnesses: ['codex'], privacy: 'metadata', region: 'eu' });
+    writeFileSync(join(repo, '.amplitude-ai/local.env'), 'AMPLITUDE_AI_CONTENT_MODE=full\nAMPLITUDE_SERVER_ZONE=US\n');
+    expect(withLocalEnv({}, repo, () => {})).toMatchObject({
+      AMPLITUDE_AI_CONTENT_MODE: 'metadata_only',
+      AMPLITUDE_SERVER_ZONE: 'EU',
+    });
+    expect(withLocalEnv({ AMPLITUDE_REGION: 'us', AMPLITUDE_AI_CONTENT_MODE: 'full' }, repo, () => {})).toMatchObject({
+      AMPLITUDE_AI_CONTENT_MODE: 'full',
+      AMPLITUDE_SERVER_ZONE: 'us',
+    });
+    const check = runCodingAgentsDoctor(repo, { env: {}, home }).checks.find(
+      (entry) => entry.name === 'coding_agents.codex_settings',
+    );
+    expect(check).toMatchObject({ ok: false, detail: expect.stringContaining('metadata_only') });
+  });
+
+  it('scopes goose telemetry to one run and reads the local developer key', () => {
+    const bin = join(repo, 'bin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'goose'), '#!/bin/sh\nenv | grep "^OTEL_" | sort\n', { mode: 0o755 });
+    const result = init({ harnesses: ['goose'], region: 'eu', privacy: 'metadata', apiKey: SECRET });
+    const printed = result.instructions.find((line) => line.startsWith('goose:'))!;
+    const fn = printed.slice(printed.indexOf('goose()'));
+    const runGoose = () => spawnSync('bash', ['-c', fn + '\ngoose --version; env | grep "^OTEL_" || true'], {
+      cwd: repo,
+      env: { PATH: `${bin}:${process.env.PATH}`, HOME: home },
+      encoding: 'utf8',
+    });
+    const run = runGoose();
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain(`OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20${SECRET}`);
+    expect(run.stdout).toContain('OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=https://api.eu.amplitude.com/otlp/v1/traces');
+    expect(run.stdout).toContain('OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=false');
+    expect(run.stdout.match(/^OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=/gm)).toHaveLength(1);
+    git('add', '-f', '.amplitude-ai/local.env');
+    expect(runGoose().stdout).not.toContain(SECRET);
+    const check = runCodingAgentsDoctor(repo, { env: {}, home }).checks.find(
+      (entry) => entry.name === 'coding_agents.local_env',
+    );
+    expect(check).toMatchObject({ ok: false, detail: expect.stringContaining('ignoring tracked local.env') });
   });
 
   it('updates local.env in place and keeps unrelated lines', () => {
@@ -315,7 +374,7 @@ describe('coding-agents init', () => {
     writeFileSync(join(repo, '.amplitude-ai/local.env'), '# mine\nOTHER=1\nAMPLITUDE_SERVER_ZONE=US\n');
     init({ harnesses: ['codex'], region: 'eu' });
     expect(readFileSync(join(repo, '.amplitude-ai/local.env'), 'utf8')).toBe(
-      '# mine\nOTHER=1\nAMPLITUDE_SERVER_ZONE=EU\nAMPLITUDE_AI_CONTENT_MODE=full\n',
+      '# mine\nOTHER=1\n',
     );
   });
 
@@ -421,7 +480,9 @@ describe('coding-agents init', () => {
     expect(statSync(join(repo, '.amplitude-ai/local.env')).mode & 0o777).toBe(0o600);
     expect(git('check-ignore', '.amplitude-ai/local.env')).toBe('.amplitude-ai/local.env');
     expect(JSON.stringify(result)).not.toContain(SECRET);
-    expect(result.instructions.join('\n')).toContain('set -a; . ./.amplitude-ai/local.env; set +a');
+    expect(result.instructions.join('\n')).toContain('load the Git-local settings as text');
+    expect(result.instructions.join('\n')).toContain('export GEMINI_TELEMETRY_OTLP_HEADERS=');
+    expect(result.instructions.join('\n')).toContain('git -C "$root" ls-files');
 
     const again = init({ harnesses: ['gemini'], apiKey: SECRET });
     expect(again.changes.filter((c) => c.action !== 'unchanged')).toEqual([]);
@@ -461,7 +522,7 @@ describe('coding-agents init', () => {
     expect(text).toContain('copilot() {');
     expect(text).not.toMatch(/^\s*export OTEL_/m);
     expect(text).toContain('OTEL_EXPORTER_OTLP_ENDPOINT=https://api.eu.amplitude.com/otlp');
-    expect(text).toContain('OTEL_RESOURCE_ATTRIBUTES="enduser.id=dev@example.com"');
+    expect(text).toContain("OTEL_RESOURCE_ATTRIBUTES='enduser.id=dev@example.com'");
     expect(text).toContain('OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true');
     expect(text).toContain('"github.copilot.chat.otel.otlpEndpoint": "https://api.eu.amplitude.com/otlp"');
     expect(JSON.stringify(result)).not.toContain(SECRET);
@@ -512,8 +573,8 @@ describe('coding-agents init', () => {
     for (const event of CURSOR_HOOK_EVENTS) expect(hooks[event], event).toContainEqual({ command: CURSOR_HOOK_COMMAND });
     expect(readFileSync(join(repo, '.cursor/hooks.json'), 'utf8')).not.toContain(SECRET);
     const local = parseLocalEnv(readFileSync(join(repo, '.amplitude-ai/local.env'), 'utf8'));
-    expect(local).toMatchObject({
-      AMPLITUDE_AI_API_KEY: SECRET,
+    expect(local).toEqual({ AMPLITUDE_AI_API_KEY: SECRET });
+    expect(readJson(REPO_SETTINGS_PATH)).toEqual({
       AMPLITUDE_SERVER_ZONE: 'EU',
       AMPLITUDE_AI_CONTENT_MODE: 'metadata_only',
     });

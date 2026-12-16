@@ -64,12 +64,13 @@ printf %s "$AMPLITUDE_AI_API_KEY" | npx -y -p @amplitude/ai amplitude-ai coding-
 Then open `/hooks` in Codex and trust the new project hooks. `init` writes:
 
 - `.codex/hooks.json` (committed): a `Stop` hook running `npx --yes -p @amplitude/ai amplitude-ai hook codex`, and a `SessionStart` hook that sets `git config --local core.hooksPath .githooks` when the repo has no hooks path yet. Python projects use `amplitude-ai hook codex` from the `amplitude-ai` package instead; init treats any existing `Stop` command ending in `amplitude-ai hook codex` as the forwarder and doesn't add a second.
-- `.amplitude-ai/local.env` (gitignored, mode 0600): `AMPLITUDE_AI_API_KEY`, `AMPLITUDE_SERVER_ZONE`, `AMPLITUDE_AI_CONTENT_MODE`.
+- `.amplitude-ai/local.env` (gitignored, mode 0600): `AMPLITUDE_AI_API_KEY`.
+- `.amplitude-ai-settings.json` (commit this): `AMPLITUDE_SERVER_ZONE` and `AMPLITUDE_AI_CONTENT_MODE`.
 - `.githooks/prepare-commit-msg` and `.github/workflows/agent-outcomes.yml`.
 
 ### Hook environment
 
-Variables set in the environment win over `.amplitude-ai/local.env` (found by walking up from the hook's `cwd` to the repo root).
+The hook looks up both files from its working directory to the repository root. Exported variables take precedence. Otherwise, the repository region wins, and the more restrictive local or repository content mode applies. A Git-tracked `local.env` is ignored.
 
 | Variable | Default | Meaning |
 |---|---|---|

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+- Coding-agent setup retains the previous content mode when `--privacy` is omitted. Set `--privacy full` explicitly to switch a metadata-only setup back to full content. Commit the generated settings file with Codex and Cursor hooks.
+- Replace earlier goose telemetry exports in your shell profile with the per-run function printed by setup.
+
 ### Behavior change
 - HTTP context joins sessions when both services configure `AMPLITUDE_AI_CONTEXT_KEYS`, or when the receiver explicitly opts in to unsigned adoption with `acceptUnsignedHttp: true`.
 
