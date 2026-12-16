@@ -235,10 +235,23 @@ describe('session({ context })', () => {
     expect(session.userId).toBe('buyer-user');
   });
 
-  it('unsigned HTTP during the deprecation window still adopts, and records unsigned', async () => {
+  it('links unsigned HTTP to a peer without adopting the sender identity by default', () => {
+    const context = extractContext({
+      'x-amplitude-session-id': 'buyer-sess',
+      'x-amplitude-user-id': 'buyer-user',
+    });
+    expect(context).toMatchObject({ peerSessionId: 'buyer-sess' });
+    expect(context.sessionId).toBeUndefined();
+    expect(context.userId).toBeUndefined();
+    const session = new MockAmplitudeAI().agent('seller').session({ context });
+    expect(session.sessionId).not.toBe('buyer-sess');
+    expect(session.userId).toBeNull();
+  });
+
+  it('explicit unsigned HTTP adoption records unsigned', async () => {
     const context = extractContext(
       { 'x-amplitude-session-id': 'buyer-sess', 'x-amplitude-agent-id': 'buyer', 'x-trace-id': 'legacy-trace' },
-      { policy: unsigned },
+      { policy: unsigned, acceptUnsignedHttp: true },
     );
     const ai = new MockAmplitudeAI();
     await ai
@@ -504,13 +517,13 @@ describe('exact trace ID', () => {
     for (const bad of ['a'.repeat(65), 'has space', '-lead']) {
       const out = extractContext(
         { 'x-amplitude-session-id': 'buyer-sess', 'x-trace-id': bad },
-        { policy: unsigned },
+        { policy: unsigned, acceptUnsignedHttp: true },
       );
       expect(out).toMatchObject({ verifyResult: 'unsigned', sessionId: 'buyer-sess' });
       expect(out.traceId).toBeUndefined();
     }
     expect(
-      extractContext({ 'x-amplitude-session-id': 'buyer-sess', 'x-trace-id': ' req-1 ' }, { policy: unsigned }),
+      extractContext({ 'x-amplitude-session-id': 'buyer-sess', 'x-trace-id': ' req-1 ' }, { policy: unsigned, acceptUnsignedHttp: true }),
     ).toMatchObject({ verifyResult: 'unsigned', traceId: 'req-1' });
     expect(extractContext({ 'x-trace-id': 'req-1' }, { policy: unsigned })).toEqual({ traceId: 'req-1' });
   });

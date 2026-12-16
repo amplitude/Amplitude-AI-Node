@@ -57,7 +57,7 @@ describe('extractContext', () => {
       'x-amplitude-session-id': 'sess-1',
       'x-amplitude-agent-id': 'agent-1',
       'x-amplitude-user-id': 'user-1',
-    });
+    }, { acceptUnsignedHttp: true });
     expect(result.sessionId).toBe('sess-1');
     expect(result.agentId).toBe('agent-1');
     expect(result.userId).toBe('user-1');

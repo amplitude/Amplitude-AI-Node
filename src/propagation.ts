@@ -105,7 +105,7 @@ export type ContextExtractOptions = {
 
 /** Options for {@link extractContext}. */
 export type HttpContextExtractOptions = ContextExtractOptions & {
-  /** Override the policy's `acceptUnsignedHttp` (default `true` only without signing keys). */
+  /** Override the policy's `acceptUnsignedHttp` (default `false`). */
   acceptUnsignedHttp?: boolean;
 };
 
@@ -344,10 +344,8 @@ export function _headerRecord(headers: unknown): Record<string, unknown> | null 
  * `peerTraceId`, so `agent.session({ ...ctx })` starts a fresh session.
  * `verifyResult`, `actorType` and `identityType` are always added.
  *
- * Deprecated behavior, kept until the next major: an unsigned context is
- * still adopted as before (with `verifyResult: 'unsigned'` and a one-time
- * warning) unless `acceptUnsignedHttp` is `false`. Until then, only call this
- * on traffic from services you operate.
+ * Explicitly set `acceptUnsignedHttp: true` to adopt unsigned context on
+ * trusted internal routes. This opt-in is deprecated and logs a warning.
  */
 export function extractContext(
   input: Record<string, unknown> | HeadersLike,
