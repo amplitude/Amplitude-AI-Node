@@ -363,11 +363,21 @@ export function extractGeminiResponse(response: unknown): {
 function extractGeminiSystemPrompt(
   params: Record<string, unknown>,
 ): string | undefined {
-  const systemInstruction =
-    (params.systemInstruction as string | undefined) ??
-    ((params.generationConfig as Record<string, unknown> | undefined)
-      ?.systemInstruction as string | undefined);
-  return systemInstruction;
+  const config = params.generationConfig as Record<string, unknown> | undefined;
+  const instruction = params.systemInstruction ?? config?.systemInstruction;
+  if (typeof instruction === 'string') return instruction;
+  if (instruction == null || typeof instruction !== 'object') return undefined;
+  const { parts, text } = instruction as Record<string, unknown>;
+  if (typeof text === 'string') return text;
+  const entries = Array.isArray(instruction) ? instruction : parts;
+  if (!Array.isArray(entries)) return undefined;
+  const combined = entries.map((part: unknown) => {
+    if (typeof part === 'string') return part;
+    if (part == null || typeof part !== 'object') return '';
+    const value = (part as Record<string, unknown>).text;
+    return typeof value === 'string' ? value : '';
+  }).join('');
+  return combined || undefined;
 }
 
 function extractGeminiTemperature(

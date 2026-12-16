@@ -165,10 +165,7 @@ export type ContextPolicyOptions = {
   /** The kid used to sign. Defaults to the only key when exactly one is configured. */
   activeKid?: string | null;
   /**
-   * Adopt unsigned HTTP context (`x-amplitude-*` headers) as today. Defaults
-   * to `true` only when no signing keys are configured, so a receiver with keys
-   * can't be bypassed by leaving out the signature; the next major defaults
-   * to `false`.
+   * Opt into adopting unsigned HTTP context on trusted internal routes. Defaults to false.
    */
   acceptUnsignedHttp?: boolean;
   /** `{ version: salt }` for pairwise IDs; the highest version mints. Salts are at least 32 bytes. */
@@ -216,7 +213,7 @@ export class ContextPolicy {
       throw new ConfigurationError(`Agent context activeKid "${String(activeKid).slice(0, 64)}" is not a configured key.`);
     }
     this.activeKid = activeKid;
-    this.acceptUnsignedHttp = options.acceptUnsignedHttp ?? this.#keys.size === 0;
+    this.acceptUnsignedHttp = options.acceptUnsignedHttp ?? false;
     this.kids = Object.freeze([...this.#keys.keys()]);
 
     this.#salts = new Map();
@@ -674,8 +671,7 @@ export function extractAgentContext(
   if (unsignedHttp) {
     _warnOnce(
       'http_unsigned',
-      'AmplitudeAI: adopting unsigned x-amplitude-* context headers. This is deprecated: the next major ' +
-        'release treats unsigned HTTP context as untrusted (link-only). Configure AMPLITUDE_AI_CONTEXT_KEYS ' +
+      'AmplitudeAI: adopting unsigned x-amplitude-* context headers. Explicit unsigned adoption is deprecated. Configure AMPLITUDE_AI_CONTEXT_KEYS ' +
         'on both services to sign it. Logged once per process.',
     );
   } else if (result !== 'ok') {

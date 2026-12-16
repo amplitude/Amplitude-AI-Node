@@ -87,7 +87,7 @@ describe('ContextPolicy', () => {
     expect(p.pairwiseVersions).toEqual([1]);
     expect(p.acceptUnsignedHttp).toBe(false);
     expect(ContextPolicy.fromEnv({}).canSign).toBe(false);
-    expect(ContextPolicy.fromEnv({}).acceptUnsignedHttp).toBe(true);
+    expect(ContextPolicy.fromEnv({}).acceptUnsignedHttp).toBe(false);
   });
 
   it('untrusts a stripped signature once keys are configured', () => {
@@ -296,8 +296,9 @@ describe('warnings', () => {
   });
 
   it('warns once that unsigned HTTP adoption is deprecated', () => {
-    extractContext({ 'x-amplitude-session-id': 's1' }, { policy: new ContextPolicy() });
-    extractContext({ 'x-amplitude-session-id': 's2' }, { policy: new ContextPolicy() });
+    const policy = new ContextPolicy({ acceptUnsignedHttp: true });
+    extractContext({ 'x-amplitude-session-id': 's1' }, { policy });
+    extractContext({ 'x-amplitude-session-id': 's2' }, { policy });
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0]?.[0])).toMatch(/deprecated/);
   });
@@ -318,7 +319,7 @@ describe('HTTP propagation', () => {
       'x-amplitude-identity-type': 'account',
     });
     expect(headers).not.toHaveProperty('x-amplitude-context-sig');
-    expect(extractContext(headers)).toMatchObject({ verifyResult: 'unsigned', sessionId: 'sess-1', userId: 'u1', agentId: 'svc-a' });
+    expect(extractContext(headers)).toMatchObject({ verifyResult: 'unsigned', peerSessionId: 'sess-1', peerAgentId: 'svc-a' });
   });
 
   it('signs when a key is configured, and leaves identity out on request', () => {
@@ -340,7 +341,7 @@ describe('HTTP propagation', () => {
     );
   });
 
-  it('adopts headers from released SDKs (no identity type) during the deprecation window', () => {
+  it('adopts headers from released SDKs (no identity type) when explicitly enabled', () => {
     const legacy = {
       traceparent: TP,
       'x-amplitude-session-id': 'sess-old',
@@ -348,7 +349,7 @@ describe('HTTP propagation', () => {
       'x-amplitude-parent-agent-id': 'old-root',
       'x-amplitude-user-id': 'u-old',
     };
-    expect(extractContext(legacy, { policy: new ContextPolicy() })).toEqual({
+    expect(extractContext(legacy, { policy: new ContextPolicy({ acceptUnsignedHttp: true }) })).toEqual({
       verifyResult: 'unsigned',
       sessionId: 'sess-old',
       userId: 'u-old',
@@ -372,7 +373,7 @@ describe('HTTP propagation', () => {
   });
 
   it('reads the first value of a repeated header', () => {
-    expect(extractContext({ 'x-amplitude-session-id': ['a', 'b'] }, { policy: new ContextPolicy() }).sessionId).toBe('a');
+    expect(extractContext({ 'x-amplitude-session-id': ['a', 'b'] }, { policy: new ContextPolicy() }).peerSessionId).toBe('a');
   });
 });
 

@@ -74,6 +74,33 @@ describe('Gemini provider with real SDK mocking', () => {
     expect(typeof props['[Agent] Cost USD']).toBe('number');
   });
 
+  it.each(['string', 'part', 'content'] as const)('sanitizes a %s system instruction after SDK normalization', async (form) => {
+    const { Gemini } = await import('../../src/providers/gemini.js');
+    const { PrivacyConfig } = await import('../../src/core/privacy.js');
+    const amp = { track: vi.fn() };
+    const text = `ada@example.test account-123 ${'x'.repeat(110_000)}`;
+    const instruction = form === 'string' ? text : form === 'part' ? { text } : { parts: [{ text }] };
+    const provider = new Gemini({
+      amplitude: amp,
+      privacyConfig: new PrivacyConfig({
+        contentMode: 'full',
+        customRedactionPatterns: [{ pattern: 'account-[0-9]+', replacement: '[account]' }],
+      }),
+    });
+    mockGenerateContent.mockImplementationOnce(async (params: { systemInstruction: typeof instruction }) => {
+      const value = params.systemInstruction;
+      params.systemInstruction = typeof value === 'string' ? { parts: [{ text: value }] }
+        : 'text' in value ? { parts: [value] } : value;
+      return { response: { text: () => 'ok' } };
+    });
+
+    await provider.generateContent('gemini-pro', { contents: [], systemInstruction: instruction });
+    const props = amp.track.mock.calls[0][0].event_properties;
+    expect(props['[Agent] System Prompt Length']).toBe(text.length);
+    expect(props['[Agent] System Prompt']).toMatch(/^\[email\] \[account\] /);
+    expect(props['[Agent] System Prompt'].length).toBeLessThanOrEqual(100_000);
+  });
+
   it('tracks finish reason', async (): Promise<void> => {
     const { Gemini } = await import('../../src/providers/gemini.js');
     const amp = { track: vi.fn() };

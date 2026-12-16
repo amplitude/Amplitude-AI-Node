@@ -41,7 +41,7 @@ describe('doctor agent_context checks', () => {
     expect(byName['agent_context.keys']?.level).toBeUndefined();
     expect(byName['agent_context.keys']?.detail).toBe('2 key(s) configured (kids: k1, k2); active kid: k2');
     expect(byName['agent_context.unsigned_http']).toMatchObject({ ok: true, level: 'info' });
-    expect(byName['agent_context.unsigned_http']?.detail).toMatch(/^acceptUnsignedHttp=false .*deprecated/i);
+    expect(byName['agent_context.unsigned_http']?.detail).toMatch(/^acceptUnsignedHttp=false .*untrusted/);
     expect(byName['agent_context.pairwise_salts']).toMatchObject({ ok: true, detail: 'versions: 1, 2 (active: 2)' });
     expect(result.checks.filter((c) => c.name.startsWith('agent_context.')).every((c) => c.ok)).toBe(true);
     expectNoSecret(text);
@@ -56,7 +56,7 @@ describe('doctor agent_context checks', () => {
     ]);
     expect(byName['agent_context.keys']).toMatchObject({ ok: true, level: 'info' });
     expect(byName['agent_context.keys']?.detail).toMatch(/^not configured/);
-    expect(byName['agent_context.unsigned_http']?.detail).toMatch(/^acceptUnsignedHttp=true .*Deprecated/);
+    expect(byName['agent_context.unsigned_http']?.detail).toMatch(/^acceptUnsignedHttp=false .*untrusted/);
     expect(byName['agent_context.pairwise_salts']).toMatchObject({ ok: true, level: 'info' });
     expect(byName['agent_context.pairwise_salts']?.detail).toMatch(/^not configured/);
   });
@@ -161,7 +161,7 @@ describe('doctor --verify', () => {
       trust: 'untrusted',
       kid: null,
       clock_delta_seconds: null,
-      explanation: expect.stringMatching(/adopts unsigned HTTP context because acceptUnsignedHttp is true \(deprecated\)/),
+      explanation: 'no signature; the http context is untrusted (link-only)',
     });
     expect(runVerify(JSON.stringify(headers), { env, now: NOW }).explanation).toBe(
       'no signature; the http context is untrusted (link-only)',
