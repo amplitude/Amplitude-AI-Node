@@ -988,14 +988,18 @@ export function runCodingAgentsDoctor(
     const command = CURSOR_HOOK_EVENTS.flatMap((e) => cursorHookCommands(hooks[e])).find(isCursorForwarder);
     if (command) {
       const program = command.trim().split(/\s+/)[0] ?? '';
-      const resolves = program.includes('/')
+      const isPath = program.includes('/');
+      const isProgramName = /^[a-zA-Z0-9._-]+$/.test(program);
+      const resolves = isPath
         ? existsSync(resolve(cwd, program))
-        : spawnSync('sh', ['-c', `command -v ${program}`], { stdio: 'ignore', timeout: 5000 }).status === 0;
+        : isProgramName && findOnPath(program, env.PATH) !== null;
       checks.push({
         name: 'coding_agents.cursor_hook_command',
         ok: resolves,
         detail: resolves ? `${program} resolves` : `${program} is not installed`,
-        ...(!resolves && { fix: program.startsWith('node_modules/') ? 'npm install' : `install ${program}` }),
+        ...(!resolves && (isPath || isProgramName) && {
+          fix: program.startsWith('node_modules/') ? 'npm install' : `install ${program}`,
+        }),
       });
     }
     const localEnvFile = findLocalEnv(cwd);
