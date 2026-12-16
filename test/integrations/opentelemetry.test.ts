@@ -1176,7 +1176,7 @@ describe('AmplitudeGenAIExporter expanded', () => {
       ).toBeUndefined();
     });
 
-    it('does not force aws.bedrock pricing for non-Bedrock models under strands-agents', (): void => {
+    it('does not force Bedrock pricing for non-Bedrock models under strands-agents', (): void => {
       const ai = createMockAmplitudeAI();
       const exporter = new AmplitudeAgentExporter({ amplitudeAI: ai as never });
       const cb = vi.fn();

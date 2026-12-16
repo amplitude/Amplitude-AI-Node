@@ -521,18 +521,19 @@ function isBedrockModel(model: string | null | undefined): boolean {
 /**
  * The `defaultProvider` to price `rawModel` with.
  *
- * `provider` is kept when it names a model host. A framework name or
- * `unknown` becomes `'aws.bedrock'` for a Bedrock model, so Bedrock rates
- * apply. Other models get `undefined`, as before.
+ * `provider` is kept when it names a model host. `aws.bedrock` (the OTel name
+ * for Bedrock) maps to `bedrock`, which genai-prices resolves to `aws`. A
+ * framework name or `unknown` becomes `'bedrock'` for a Bedrock model, so
+ * Bedrock rates apply. Other models get `undefined`, as before.
  */
 export function pricingProvider(
   provider: string | null | undefined,
   rawModel: string | null | undefined,
 ): string | undefined {
   if (provider && !NON_MODEL_PROVIDERS.has(provider.toLowerCase())) {
-    return provider;
+    return provider.toLowerCase() === 'aws.bedrock' ? 'bedrock' : provider;
   }
-  return isBedrockModel(rawModel) ? 'aws.bedrock' : undefined;
+  return isBedrockModel(rawModel) ? 'bedrock' : undefined;
 }
 
 // ---------------------------------------------------------------------------

@@ -539,18 +539,18 @@ describe('SpanEventMapper', () => {
       'arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/fixtureprofile';
 
     it.each([
-      ['strands-agents', 'amazon.nova-micro-v1:0', 'aws.bedrock'],
-      ['strands-agents', 'us.anthropic.claude-sonnet-5-v1:0', 'aws.bedrock'],
-      ['strands-agents', ARN, 'aws.bedrock'],
-      ['STRANDS-AGENTS', 'amazon.nova-micro-v1:0', 'aws.bedrock'],
-      ['unknown', ARN, 'aws.bedrock'],
+      ['strands-agents', 'amazon.nova-micro-v1:0', 'bedrock'],
+      ['strands-agents', 'us.anthropic.claude-sonnet-5-v1:0', 'bedrock'],
+      ['strands-agents', ARN, 'bedrock'],
+      ['STRANDS-AGENTS', 'amazon.nova-micro-v1:0', 'bedrock'],
+      ['unknown', ARN, 'bedrock'],
       ['strands-agents', 'claude-sonnet-5', undefined],
       ['unknown', 'gpt-4o', undefined],
       [null, 'gpt-4o', undefined],
       [undefined, 'gpt-4o', undefined],
       ['openai', 'gpt-4o', 'openai'],
       ['bedrock', 'anthropic.claude-sonnet-4-6', 'bedrock'],
-      ['aws.bedrock', ARN, 'aws.bedrock'],
+      ['aws.bedrock', ARN, 'bedrock'],
     ])('pricingProvider(%s, %s) -> %s', (provider, model, expected) => {
       expect(pricingProvider(provider, model)).toBe(expected);
     });
