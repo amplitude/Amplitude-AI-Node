@@ -26,11 +26,13 @@ export const ENV_CONTEXT_ACTIVE_KID = 'AMPLITUDE_AI_CONTEXT_ACTIVE_KID';
 export const ENV_PAIRWISE_SALTS = 'AMPLITUDE_AI_PAIRWISE_SALTS';
 
 export type ContextTransport = 'a2a' | 'acp' | 'http';
+export type ContextDirection = 'request' | 'response';
 export type VerifyResult =
   | 'ok'
   | 'unsigned'
   | 'unsupported_alg'
   | 'bad_signature'
+  | 'binding_mismatch'
   | 'unknown_kid'
   | 'expired'
   | 'not_yet_valid'
@@ -76,6 +78,9 @@ const STRING_FIELDS = [
   'identity_type',
   'actor_type',
   'trace_id',
+  'recipient',
+  'transport',
+  'direction',
 ] as const;
 // W3C trace context that instrumentation and proxies rewrite in transit: sent next to the context, never signed.
 const WIRE_FIELDS = [...STRING_FIELDS, 'traceparent'] as const;
@@ -83,6 +88,8 @@ const SIGNING_FIELDS = ['alg', 'kid', 'iat', 'exp'] as const;
 const LOGICAL_FIELDS = [...STRING_FIELDS, ...SIGNING_FIELDS] as const;
 const IDENTITY_TYPES: readonly string[] = ['account', 'pairwise', 'none'];
 const ACTOR_TYPES: readonly string[] = ['agent', 'human'];
+const TRANSPORTS: readonly unknown[] = ['a2a', 'acp', 'http'];
+const DIRECTIONS: readonly unknown[] = ['request', 'response'];
 
 type StringField = (typeof WIRE_FIELDS)[number];
 export type Envelope = Record<string, unknown>;
@@ -95,6 +102,9 @@ export const ACP_CONTEXT_KEYS: Readonly<Record<StringField, string>> = {
   identity_type: 'com.amplitude/identity-type',
   actor_type: 'com.amplitude/actor-type',
   trace_id: 'com.amplitude/trace-id',
+  recipient: 'com.amplitude/context-recipient',
+  transport: 'com.amplitude/context-transport',
+  direction: 'com.amplitude/context-direction',
   traceparent: 'traceparent',
 };
 export const ACP_SIG_KEY = 'com.amplitude/sig';
@@ -105,6 +115,9 @@ export const HTTP_CONTEXT_HEADERS: Readonly<Record<StringField, string>> = {
   identity_type: 'x-amplitude-identity-type',
   actor_type: 'x-amplitude-actor-type',
   trace_id: 'x-trace-id',
+  recipient: 'x-amplitude-context-recipient',
+  transport: 'x-amplitude-context-transport',
+  direction: 'x-amplitude-context-direction',
   traceparent: 'traceparent',
 };
 export const HTTP_SIG_HEADER = 'x-amplitude-context-sig';
@@ -168,6 +181,10 @@ export type ContextPolicyOptions = {
    * Opt into adopting unsigned HTTP context on trusted internal routes. Defaults to false.
    */
   acceptUnsignedHttp?: boolean;
+  /** Exact recipient ID this service expects on bound contexts. */
+  recipient?: string | null;
+  /** Require signed recipient, transport and direction fields. */
+  requireBinding?: boolean;
   /** `{ version: salt }` for pairwise IDs; the highest version mints. Salts are at least 32 bytes. */
   pairwiseSalts?: Record<string, string> | null;
 };
@@ -182,6 +199,8 @@ export type ContextPolicyOptions = {
 export class ContextPolicy {
   readonly activeKid: string | null;
   readonly acceptUnsignedHttp: boolean;
+  readonly recipient: string | null;
+  readonly requireBinding: boolean;
   readonly kids: readonly string[];
   readonly pairwiseVersions: readonly number[];
   readonly #keys: Map<string, string>;
@@ -213,6 +232,11 @@ export class ContextPolicy {
       throw new ConfigurationError(`Agent context activeKid "${String(activeKid).slice(0, 64)}" is not a configured key.`);
     }
     this.activeKid = activeKid;
+    this.requireBinding = options.requireBinding ?? false;
+    this.recipient = options.recipient ?? null;
+    if ((this.recipient !== null || this.requireBinding) && !isValidContextId(this.recipient)) {
+      throw new ConfigurationError('Context binding requires a valid recipient ID for this service.');
+    }
     this.acceptUnsignedHttp = options.acceptUnsignedHttp ?? false;
     this.kids = Object.freeze([...this.#keys.keys()]);
 
@@ -246,13 +270,15 @@ export class ContextPolicy {
    */
   static fromEnv(
     env: Record<string, string | undefined> = process.env,
-    options: Pick<ContextPolicyOptions, 'acceptUnsignedHttp'> = {},
+    options: Pick<ContextPolicyOptions, 'acceptUnsignedHttp' | 'recipient' | 'requireBinding'> = {},
   ): ContextPolicy {
     return new ContextPolicy({
       signingKeys: _parseEnvMap(env[ENV_CONTEXT_KEYS], ENV_CONTEXT_KEYS),
       activeKid: env[ENV_CONTEXT_ACTIVE_KID]?.trim() || null,
       pairwiseSalts: _parseEnvMap(env[ENV_PAIRWISE_SALTS], ENV_PAIRWISE_SALTS),
       acceptUnsignedHttp: options.acceptUnsignedHttp,
+      recipient: options.recipient,
+      requireBinding: options.requireBinding,
     });
   }
 
@@ -274,6 +300,8 @@ export class ContextPolicy {
       kids: [...this.kids],
       activeKid: this.activeKid,
       acceptUnsignedHttp: this.acceptUnsignedHttp,
+      ...(this.recipient !== null && { recipient: this.recipient }),
+      ...(this.requireBinding && { requireBinding: true }),
       pairwiseVersions: [...this.pairwiseVersions],
     };
   }
@@ -475,6 +503,10 @@ function _wellFormed(envelope: Envelope, sig: unknown): boolean {
   const carriesUser = identityType === 'account' || identityType === 'pairwise';
   if (_hasOwn(envelope, 'user_id') !== carriesUser) return false;
   const signing = SIGNING_FIELDS.filter((k) => _hasOwn(envelope, k));
+  const bound = [_hasOwn(envelope, 'recipient'), _hasOwn(envelope, 'transport'), _hasOwn(envelope, 'direction')].some(Boolean);
+  if (bound && (sig == null || !TRANSPORTS.includes(envelope.transport) || !DIRECTIONS.includes(envelope.direction))) {
+    return false;
+  }
   if (sig == null && signing.length === 0) return true;
   if (sig == null || signing.length !== SIGNING_FIELDS.length) return false;
   if (typeof envelope.alg !== 'string' || !ID_RE.test(envelope.alg)) return false;
@@ -490,18 +522,32 @@ function _wellFormed(envelope: Envelope, sig: unknown): boolean {
 
 type Verified = { result: VerifyResult | 'none'; envelope: Envelope | null };
 
-function _verifyDecoded(decoded: Decoded, policy: ContextPolicy, now: number): Verified {
+function _verifyDecoded(
+  decoded: Decoded,
+  policy: ContextPolicy,
+  now: number,
+  transport: ContextTransport,
+  expectedDirection?: ContextDirection,
+): Verified {
   if (decoded === 'none') return { result: 'none', envelope: null };
   if (decoded === 'malformed') return { result: 'malformed', envelope: null };
   const { envelope, sig } = decoded;
   if (!_wellFormed(envelope, sig)) return { result: 'malformed', envelope: null };
-  if (sig == null) return { result: 'unsigned', envelope };
+  if (sig == null) return { result: policy.requireBinding ? 'binding_mismatch' : 'unsigned', envelope };
   if (envelope.alg !== AGENT_CONTEXT_ALG) return { result: 'unsupported_alg', envelope };
   const secret = policy._secret(envelope.kid as string);
   if (secret == null) return { result: 'unknown_kid', envelope };
   if (!_sigEquals(signEnvelope(envelope, secret), sig as string)) return { result: 'bad_signature', envelope };
   if (now > (envelope.exp as number) + AGENT_CONTEXT_CLOCK_SKEW_SECONDS) return { result: 'expired', envelope };
   if (now < (envelope.iat as number) - AGENT_CONTEXT_CLOCK_SKEW_SECONDS) return { result: 'not_yet_valid', envelope };
+  if (
+    (policy.requireBinding && envelope.recipient === undefined) ||
+    (envelope.transport !== undefined && envelope.transport !== transport) ||
+    (expectedDirection !== undefined && envelope.direction !== undefined && envelope.direction !== expectedDirection) ||
+    (policy.recipient !== null && envelope.recipient !== undefined && envelope.recipient !== policy.recipient)
+  ) {
+    return { result: 'binding_mismatch', envelope };
+  }
   return { result: 'ok', envelope };
 }
 
@@ -567,6 +613,8 @@ export function _resetAgentContextState(): void {
 
 export type ExtractAgentContextOptions = {
   policy?: ContextPolicy | null;
+  /** Direction the receiver expects for a bound context. */
+  expectedDirection?: ContextDirection;
   /** Override `acceptUnsignedHttp` from the policy (HTTP only). */
   acceptUnsignedHttp?: boolean;
   /** Unix seconds; defaults to now. */
@@ -618,9 +666,10 @@ export function _inspectAgentContext(
   wire: Record<string, unknown>,
   policy: ContextPolicy,
   now?: number,
+  expectedDirection?: ContextDirection,
 ): InspectedAgentContext {
   const decoded = _decodeInbound(transport, wire);
-  const { result } = _verifyDecoded(decoded, policy, _nowSeconds(now));
+  const { result } = _verifyDecoded(decoded, policy, _nowSeconds(now), transport, expectedDirection);
   const envelope = typeof decoded === 'object' ? decoded.envelope : {};
   const alg = typeof envelope.alg === 'string' && ID_RE.test(envelope.alg) ? envelope.alg : null;
   const kid = typeof envelope.kid === 'string' && KID_RE.test(envelope.kid) ? envelope.kid : null;
@@ -641,7 +690,7 @@ export function extractAgentContext(
 ): AgentContext {
   const policy = resolveContextPolicy(options.policy);
   const now = _nowSeconds(options.now);
-  const acceptUnsignedHttp = options.acceptUnsignedHttp ?? policy.acceptUnsignedHttp;
+  const acceptUnsignedHttp = !policy.requireBinding && (options.acceptUnsignedHttp ?? policy.acceptUnsignedHttp);
 
   const decoded = _decodeInbound(transport, wire);
   const legacy = options.legacy;
@@ -659,7 +708,7 @@ export function extractAgentContext(
     return bareTrace ? { traceId: bareTrace } : {};
   }
 
-  const { result, envelope } = _verifyDecoded(decoded, policy, now);
+  const { result, envelope } = _verifyDecoded(decoded, policy, now, transport, options.expectedDirection);
   if (result === 'none') return {};
   if (result === 'malformed' || envelope == null) {
     _warnVerifyResult(transport, 'malformed', null, now);
@@ -772,6 +821,9 @@ export type BuildEnvelopeOptions = {
   traceId?: string | null;
   /** The transport the envelope is for; HTTP keeps the 64-character `x-trace-id` limit. */
   transport?: ContextTransport;
+  /** Sign the transport, direction, and any recipient. */
+  bindContext?: boolean;
+  direction?: ContextDirection;
   /** A W3C `traceparent` to send without a `trace_id`. Ignored when `traceId` is set. */
   traceparent?: string | null;
   policy: ContextPolicy;
@@ -797,6 +849,14 @@ export function validateOutbound(options: BuildEnvelopeOptions): void {
   const { identity, policy } = options;
   if (identity !== 'none' && identity !== 'pairwise' && identity !== 'raw') {
     throw new ConfigurationError(`identity must be 'none', 'pairwise' or 'raw'; got ${JSON.stringify(identity)}.`);
+  }
+  if (options.bindContext) {
+    if (!policy.canSign || !TRANSPORTS.includes(options.transport) || !DIRECTIONS.includes(options.direction ?? 'request')) {
+      throw new ConfigurationError('Bound context needs a signing key, a valid transport, and a valid direction.');
+    }
+    if (options.recipient != null && !isValidContextId(options.recipient)) {
+      throw new ConfigurationError('Bound context recipient must be a valid context ID.');
+    }
   }
   if (identity === 'raw' && !policy.canSign && !options.allowUnsignedRaw) {
     throw new ConfigurationError(
@@ -857,6 +917,11 @@ export function buildEnvelope(options: BuildEnvelopeOptions): { envelope: Envelo
     envelope.traceparent = options.traceparent;
   }
   if (!policy.canSign) return { envelope, sig: null };
+  if (options.bindContext) {
+    if (options.recipient != null) envelope.recipient = options.recipient;
+    envelope.transport = options.transport;
+    envelope.direction = options.direction ?? 'request';
+  }
   const now = _nowSeconds(options.now);
   envelope.alg = AGENT_CONTEXT_ALG;
   envelope.kid = policy.activeKid;
