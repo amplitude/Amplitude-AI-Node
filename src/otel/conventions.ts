@@ -35,6 +35,8 @@ export const GENAI_REQUEST_TEMPERATURE = 'gen_ai.request.temperature';
 export const GENAI_REQUEST_MAX_TOKENS = 'gen_ai.request.max_tokens';
 export const GENAI_REQUEST_TOP_P = 'gen_ai.request.top_p';
 export const GENAI_TOOL_NAME = 'gen_ai.tool.name';
+// Strands and other frameworks: "success" or "error" on execute_tool spans.
+export const GENAI_TOOL_STATUS = 'gen_ai.tool.status';
 export const GENAI_EMBEDDING_DIMENSIONS = 'gen_ai.embeddings.dimension.count';
 export const GENAI_AGENT_ID = 'gen_ai.agent.id';
 export const GENAI_AGENT_NAME = 'gen_ai.agent.name';

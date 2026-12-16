@@ -3,6 +3,7 @@ import {
   AmplitudeAgentExporter,
   AmplitudeGenAIExporter,
 } from '../../src/integrations/opentelemetry.js';
+import * as costs from '../../src/utils/costs.js';
 
 function createMockAmplitudeAI(): {
   trackAiMessage: ReturnType<typeof vi.fn>;
@@ -1009,5 +1010,198 @@ describe('AmplitudeGenAIExporter expanded', () => {
     expect(
       (ai.trackAiMessage.mock.calls[0]?.[0] as Record<string, unknown>)?.content,
     ).toBe('kept');
+  });
+
+  describe('Strands tool errors and framework provider pricing', () => {
+    it('marks execute_tool span failed when gen_ai.tool.status is error without error.type', (): void => {
+      const ai = createMockAmplitudeAI();
+      const exporter = new AmplitudeAgentExporter({ amplitudeAI: ai as never });
+      const cb = vi.fn();
+
+      const span = makeGenAISpan({
+        name: 'execute_tool',
+        status: { code: 2, message: 'Tool failed: missing account_id' },
+        attributes: {
+          'gen_ai.provider.name': 'strands-agents',
+          'gen_ai.operation.name': 'execute_tool',
+          'gen_ai.tool.name': 'get_balance',
+          'gen_ai.tool.status': 'error',
+          'amplitude.user_id': 'user-1',
+        },
+      });
+
+      exporter.export([span as never], cb);
+
+      expect(ai.trackToolCall).toHaveBeenCalledOnce();
+      const call = ai.trackToolCall.mock.calls[0]![0] as Record<string, unknown>;
+      expect(call.success).toBe(false);
+      expect(call.errorType).toBeUndefined();
+      expect(call.errorMessage).toBe('Tool failed: missing account_id');
+    });
+
+    it('marks execute_tool span failed from gen_ai.tool.status=error alone', (): void => {
+      const ai = createMockAmplitudeAI();
+      const exporter = new AmplitudeAgentExporter({ amplitudeAI: ai as never });
+      const cb = vi.fn();
+
+      const span = makeGenAISpan({
+        name: 'execute_tool',
+        status: { code: 0 },
+        attributes: {
+          'gen_ai.provider.name': 'strands-agents',
+          'gen_ai.operation.name': 'execute_tool',
+          'gen_ai.tool.name': 'get_balance',
+          'gen_ai.tool.status': 'error',
+          'amplitude.user_id': 'user-1',
+        },
+      });
+
+      exporter.export([span as never], cb);
+
+      expect(ai.trackToolCall).toHaveBeenCalledOnce();
+      const call = ai.trackToolCall.mock.calls[0]![0] as Record<string, unknown>;
+      expect(call.success).toBe(false);
+    });
+
+    it('treats gen_ai.tool.status=success as not an error', (): void => {
+      const ai = createMockAmplitudeAI();
+      const exporter = new AmplitudeAgentExporter({ amplitudeAI: ai as never });
+      const cb = vi.fn();
+
+      const span = makeGenAISpan({
+        name: 'execute_tool',
+        status: { code: 0 },
+        attributes: {
+          'gen_ai.provider.name': 'strands-agents',
+          'gen_ai.operation.name': 'execute_tool',
+          'gen_ai.tool.name': 'get_balance',
+          'gen_ai.tool.status': 'success',
+          'amplitude.user_id': 'user-1',
+        },
+      });
+
+      exporter.export([span as never], cb);
+
+      expect(ai.trackToolCall).toHaveBeenCalledOnce();
+      const call = ai.trackToolCall.mock.calls[0]![0] as Record<string, unknown>;
+      expect(call.success).toBe(true);
+    });
+
+    it('marks chat span failed on ERROR status without error.type', (): void => {
+      const ai = createMockAmplitudeAI();
+      const exporter = new AmplitudeAgentExporter({ amplitudeAI: ai as never });
+      const cb = vi.fn();
+
+      const span = makeGenAISpan({
+        name: 'chat',
+        status: { code: 2, message: 'Throttled' },
+        attributes: {
+          'gen_ai.provider.name': 'openai',
+          'gen_ai.operation.name': 'chat',
+          'gen_ai.request.model': 'gpt-4o',
+          'amplitude.user_id': 'user-1',
+        },
+      });
+
+      exporter.export([span as never], cb);
+
+      expect(ai.trackAiMessage).toHaveBeenCalledOnce();
+      const call = ai.trackAiMessage.mock.calls[0]![0] as Record<string, unknown>;
+      expect(call.isError).toBe(true);
+      expect(call.errorMessage).toBe('Throttled');
+      expect(call.errorType).toBeUndefined();
+    });
+
+    it('prices strands-agents bare Bedrock model ID at Bedrock rates', (): void => {
+      const ai = createMockAmplitudeAI();
+      const exporter = new AmplitudeAgentExporter({ amplitudeAI: ai as never });
+      const cb = vi.fn();
+
+      const span = makeGenAISpan({
+        name: 'chat',
+        attributes: {
+          'gen_ai.provider.name': 'strands-agents',
+          'gen_ai.operation.name': 'chat',
+          'gen_ai.request.model': 'amazon.nova-micro-v1:0',
+          'gen_ai.usage.input_tokens': 100_000,
+          'gen_ai.usage.output_tokens': 10_000,
+          'amplitude.user_id': 'user-1',
+        },
+      });
+
+      exporter.export([span as never], cb);
+
+      expect(ai.trackAiMessage).toHaveBeenCalledOnce();
+      const call = ai.trackAiMessage.mock.calls[0]![0] as Record<string, unknown>;
+      expect(call.totalCostUsd).toBeGreaterThan(0);
+    });
+
+    it('prices strands-agents Bedrock profile ARN when aliased and omits cost without alias', (): void => {
+      const arn =
+        'arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/fixtureprofile';
+      const aiAliased = createMockAmplitudeAI();
+      const aliasedExporter = new AmplitudeAgentExporter({
+        amplitudeAI: aiAliased as never,
+        modelAliases: { [arn]: 'us.anthropic.claude-sonnet-4-20250514-v1:0' },
+      });
+      const aiUnaliased = createMockAmplitudeAI();
+      const unaliasedExporter = new AmplitudeAgentExporter({
+        amplitudeAI: aiUnaliased as never,
+      });
+
+      const makeArnSpan = (spanId: string) =>
+        makeGenAISpan({
+          name: 'chat',
+          spanContext: () => ({ traceId: `trace-${spanId}`, spanId }),
+          attributes: {
+            'gen_ai.provider.name': 'strands-agents',
+            'gen_ai.operation.name': 'chat',
+            'gen_ai.request.model': arn,
+            'gen_ai.usage.input_tokens': 10_000,
+            'gen_ai.usage.output_tokens': 1_000,
+            'amplitude.user_id': 'user-1',
+          },
+        });
+
+      aliasedExporter.export([makeArnSpan('aliased') as never], vi.fn());
+      unaliasedExporter.export([makeArnSpan('unaliased') as never], vi.fn());
+
+      expect(
+        (aiAliased.trackAiMessage.mock.calls[0]![0] as Record<string, unknown>)
+          .totalCostUsd,
+      ).toBeGreaterThan(0);
+      expect(
+        (aiUnaliased.trackAiMessage.mock.calls[0]![0] as Record<string, unknown>)
+          .totalCostUsd,
+      ).toBeUndefined();
+    });
+
+    it('does not force aws.bedrock pricing for non-Bedrock models under strands-agents', (): void => {
+      const ai = createMockAmplitudeAI();
+      const exporter = new AmplitudeAgentExporter({ amplitudeAI: ai as never });
+      const cb = vi.fn();
+      const costSpy = vi.spyOn(costs, 'calculateCost').mockReturnValue(null);
+
+      try {
+        const span = makeGenAISpan({
+          name: 'chat',
+          attributes: {
+            'gen_ai.provider.name': 'strands-agents',
+            'gen_ai.operation.name': 'chat',
+            'gen_ai.request.model': 'claude-sonnet-5',
+            'gen_ai.usage.input_tokens': 100,
+            'gen_ai.usage.output_tokens': 50,
+            'amplitude.user_id': 'user-1',
+          },
+        });
+
+        exporter.export([span as never], cb);
+
+        expect(costSpy).toHaveBeenCalledOnce();
+        expect(costSpy.mock.calls[0]![0].defaultProvider).toBeUndefined();
+      } finally {
+        costSpy.mockRestore();
+      }
+    });
   });
 });

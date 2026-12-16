@@ -304,7 +304,7 @@ export function getGenaiPriceLookupCandidates(
 
 const LITELLM_BEDROCK_PREFIX = 'bedrock/';
 /** `[region.]vendor.model` ending in a Bedrock version suffix, e.g. `us.amazon.nova-pro-v1:0`. */
-const BEDROCK_MODEL_ID_RE = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[\w.-]+?(-v\d+(:\d+)?|:\d+)$/;
+export const BEDROCK_MODEL_ID_RE = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[\w.-]+?(-v\d+(:\d+)?|:\d+)$/;
 
 function hasExplicitProvider(modelName: string): boolean {
   if (!modelName.includes(':')) return false;

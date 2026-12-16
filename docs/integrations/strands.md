@@ -100,8 +100,8 @@ Strands writes `gen_ai.provider.name=strands-agents` unless `trace_attributes` s
 
 Cost depends on the route:
 
-- **SDK exporter.** The SDK prices the model and token counts. A Bedrock foundation-model or system inference profile ARN is priced by the model ID it carries. An application inference profile ARN does not name its model; map it with `model_aliases={arn: "<base model id>"}` (Node: `modelAliases: { [arn]: '<base model id>' }`) on the exporter or `enable_otel()`. Without an alias it records no cost and warns once per ARN. `[Agent] Model Name` keeps the ARN either way.
-- **Direct OTLP.** Cost is recorded only when the span includes `gen_ai.usage.cost`. Strands does not standardize that attribute. Compute it in a span processor and send the base model ID as `gen_ai.request.model` rather than the profile ARN, so model reports group with the same model on other routes.
+- **SDK exporter.** The SDK prices Strands spans automatically from the model and token counts — including Bedrock model IDs even when `gen_ai.provider.name` is left as `strands-agents`. A Bedrock foundation-model or system inference profile ARN is priced by the model ID it carries. An application inference profile ARN does not name its model; map it with `model_aliases={arn: "<base model id>"}` (Node: `modelAliases: { [arn]: '<base model id>' }`) on the exporter or `enable_otel()`. Without an alias it records no cost and warns once per ARN. `[Agent] Model Name` keeps the ARN either way.
+- **Direct OTLP.** Native OTLP does not compute cost; cost is recorded only when the span includes `gen_ai.usage.cost`. Strands does not standardize that attribute. Compute it in a span processor on model spans and send the base model ID as `gen_ai.request.model` rather than the profile ARN, so model reports group with the same model on other routes.
 
 ## What arrives in Amplitude
 
@@ -114,7 +114,7 @@ Cost depends on the route:
 
 The agent span's token usage repeats the model calls', so the SDK route skips it and direct OTLP records it without tokens; counting it too would double session tokens and cost. Message text is a JSON string of `{role, parts: [{type, content}]}`, not `{role, content}`. A `chat` span carries the conversation so far in `gen_ai.input.messages`. Direct OTLP emits a user message only for user-role parts that appear after the last assistant message. The SDK sends the newest user message with text once per trace, so a tool loop's repeated history and tool results sent as role `user` do not add User Messages. On both routes, the first turn's user text is not emitted again on the second turn.
 
-Tool spans carry `gen_ai.tool.name`, `gen_ai.tool.call.id`, `gen_ai.tool.call.arguments`, and, on success, `gen_ai.tool.call.result`. Tool output is `[Agent] Tool Output`, not a chat message.
+Tool spans carry `gen_ai.tool.name`, `gen_ai.tool.call.id`, `gen_ai.tool.call.arguments`, and, on success, `gen_ai.tool.call.result`. Tool output is `[Agent] Tool Output`, not a chat message. A tool that fails (raises an exception or sets `gen_ai.tool.status="error"`) is recorded as a failed tool call (`[Agent] Tool Success = false`), because Strands sets the span status to `ERROR` without setting `error.type`.
 
 `gen_ai.system_instructions`, when present, is stored as `[Agent] System Prompt` on the AI Response. Scrub it with the other content attributes. It is not covered by a scrubber that only walks `$llm_message`.
 
