@@ -95,6 +95,28 @@ describe('observe() with OTEL integration', () => {
     expect(collectedSpans[0].attributes[AMP_OUTPUT_STATE]).toBe(JSON.stringify({ answer: 'result for test' }));
   });
 
+  it.each([true, false])('uses the configured redaction for exported state and errors (%s)', async (redactPii) => {
+    const content = 'ada@example.test 123-45-6789 account-123';
+    const date = new Date('2026-04-12T00:00:00.000Z');
+    const privacyConfig = new PrivacyConfig({
+      contentMode: 'full',
+      redactPii,
+      customRedactionPatterns: redactPii ? [{ pattern: 'account-[0-9]+', replacement: '[account]' }] : [],
+    });
+    const opts = { amplitude: mockAmplitude, userId: 'u1', privacyConfig };
+    const observed = observe(async (state: { content: string; date: Date }) => state, opts);
+    const failing = observe(async () => { throw new Error(content); }, opts);
+
+    await observed({ content, date });
+    await expect(failing()).rejects.toThrow(content);
+
+    const expected = redactPii ? '[email] [ssn] [account]' : content;
+    const serialized = JSON.stringify({ content: expected, date: date.toISOString() });
+    expect(collectedSpans[0].attributes[AMP_INPUT_STATE]).toBe(serialized);
+    expect(collectedSpans[0].attributes[AMP_OUTPUT_STATE]).toBe(serialized);
+    expect(collectedSpans[1].status.message).toBe(expected);
+  });
+
   it('sets error status on span when function throws', async (): Promise<void> => {
     const failing = observe(
       async (): Promise<never> => { throw new Error('boom'); },

@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +13,7 @@ import {
   mapCodexRollout,
   parseCodexSessionMeta,
 } from '../../src/integrations/codex-rollout.js';
+import { REPO_SETTINGS_PATH } from '../../src/cli/local-env.js';
 import type { AmplitudeEvent } from '../../src/types.js';
 
 const FIXTURES = join(__dirname, '../fixtures/codex');
@@ -230,6 +232,35 @@ describe('Codex lineage and session trigger', () => {
 });
 
 describe('amplitude-ai hook codex', () => {
+  it('reads repository settings and filters tracked developer settings in a nested checkout', async () => {
+    const root = work;
+    const cwd = join(root, 'nested');
+    const transcript = join(root, ROOT);
+    copyFileSync(join(FIXTURES, ROOT), transcript);
+    expect(spawnSync('git', ['init', '-q'], { cwd: root }).status).toBe(0);
+    mkdirSync(join(cwd, '.amplitude-ai'), { recursive: true });
+    const relative = 'nested/.amplitude-ai/local.env';
+    writeFileSync(join(root, relative), 'AMPLITUDE_AI_API_KEY=local-fixture\nAMPLITUDE_AI_CONTENT_MODE=full\nAMPLITUDE_SERVER_ZONE=US\n');
+    writeFileSync(join(root, REPO_SETTINGS_PATH), JSON.stringify({
+      AMPLITUDE_AI_CONTENT_MODE: 'metadata_only',
+      AMPLITUDE_SERVER_ZONE: 'EU',
+    }));
+    expect(spawnSync('git', ['add', '--', relative, REPO_SETTINGS_PATH], { cwd: root }).status).toBe(0);
+    const stderr = vi.fn();
+    const { bodies, fetchImpl } = mockFetch();
+    const invoke = (env: Record<string, string>) => runCodexHook(
+      { session_id: THREAD, turn_id: 'turn-1', transcript_path: transcript, cwd, hook_event_name: 'Stop' },
+      { env: { AMPLITUDE_AI_HOME: home, ...env }, stderr, fetchImpl, gitEmail: () => 'dev@example.com' },
+    );
+    await invoke({});
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(stderr).toHaveBeenCalledWith(expect.stringContaining('ignoring tracked local.env'));
+    await invoke({ AMPLITUDE_AI_API_KEY: SECRET });
+    expect(bodies[0]?.api_key).toBe(SECRET);
+    expect(JSON.stringify(bodies)).not.toContain('Fix the failing test');
+    expect(fetchImpl).toHaveBeenCalledWith(expect.stringContaining('api.eu.amplitude.com'), expect.any(Object));
+  });
+
   it('sends events with deterministic insert IDs and advances the cursor', async () => {
     const transcript = join(work, ROOT);
     copyFileSync(join(FIXTURES, ROOT), transcript);

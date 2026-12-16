@@ -164,7 +164,7 @@ const ai = new AmplitudeAI({
 // Prints: [amplitude-ai] [Agent] AI Response | model=gpt-4o | tokens=847 | cost=$0.0042 | latency=1,203ms
 ```
 
-> **Tip:** Call `enableLivePriceUpdates()` at startup so cost tracking stays accurate when new models are released. See [Cache-Aware Cost Tracking](#cache-aware-cost-tracking).
+> **Tip:** Opt into runtime price updates from the third-party genai-prices catalog by calling `enableLivePriceUpdates()` at startup. See [Cache-Aware Cost Tracking](#cache-aware-cost-tracking).
 
 ### Current Limitations
 
@@ -635,7 +635,7 @@ const ai = new AmplitudeAI({ apiKey: process.env.AMPLITUDE_AI_API_KEY!, config }
 | Option                    | Description                                                                                                 |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `contentMode`             | `'full'` (default), `'metadata_only'`, or `'customer_enriched'`. Both `ContentMode.FULL` and `'full'` work. |
-| `redactPii`               | Redact email, phone, SSN, credit-card, and IP-address patterns from tracked content. **Defaults to `true`** — set to `false` to opt out. |
+| `redactPii`               | Redact email, phone, SSN, credit-card (13–19 digits, plain or grouped), and IP-address patterns from tracked content. **Defaults to `true`** — set to `false` to opt out. |
 | `customRedactionPatterns` | Additional regex patterns for redaction. Accepts strings (`[REDACTED]` label) or `{ pattern, replacement }` objects for named labels. |
 | `customRedactionFn`       | Optional `(text: string) => string` callback for custom redaction logic (e.g. compromise.js NER). Called after all regex-based redaction. |
 | `debug`                   | Log events to stderr                                                                                        |
@@ -817,7 +817,7 @@ Three content modes control what data is sent to Amplitude. `redactPii` runs in 
 
 ### FULL mode (default)
 
-Message content is captured and sent to Amplitude. PII redaction is **on by default** — built-in patterns scrub emails, phone numbers (US and international E.164), SSNs (dashed and spaced), credit card numbers, IPv4/IPv6 addresses, and base64 image data before the event leaves your process. Set `redactPii: false` to opt out:
+Message content is captured and sent to Amplitude. PII redaction is **on by default** — built-in patterns scrub emails, phone numbers (US and international E.164), SSNs (dashed and spaced), credit card numbers (13–19 digits, plain or grouped with spaces, hyphens or dots), IPv4/IPv6 addresses, and base64 image data before the event leaves your process. Set `redactPii: false` to opt out:
 
 ```typescript
 const config = new AIConfig({
@@ -982,7 +982,7 @@ s.trackAiMessage(response.content, 'gpt-4o', 'openai', latencyMs, {
 > enableLivePriceUpdates(); // fetches latest prices from genai-prices GitHub repo hourly
 > ```
 >
-> This makes periodic HTTPS requests to `raw.githubusercontent.com` (~26 KB each). Only enable in environments where outbound network access is permitted.
+> This downloads the third-party price catalog from `raw.githubusercontent.com` at runtime, with a 2 MiB limit per update. Only enable in environments where outbound network access is permitted.
 
 ## Semantic Cache Tracking
 
@@ -1884,6 +1884,8 @@ provider.register();
 ```
 
 Only spans with `gen_ai.provider.name` or `gen_ai.system` attributes are processed; all other spans are silently ignored. This means it's safe to add the exporter to a pipeline that produces mixed (GenAI + HTTP + DB) spans. Use `allowedScopes` / `blockedScopes` to further filter by OpenTelemetry instrumentation scope name.
+
+With `enableOtel()`, `observe()` applies the resolved content mode and redaction settings before adding state or errors to spans. Every exporter on the application tracer provider receives those spans.
 
 If the same `AmplitudeAI` also called `enableOtel()`, each span is recorded once: whichever path handles it first wins, and the other skips it. Re-exporting the same span (same trace and span ID) is also recorded once.
 

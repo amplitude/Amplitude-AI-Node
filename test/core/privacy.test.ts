@@ -88,6 +88,27 @@ describe('redactPiiPatterns', () => {
     );
   });
 
+  it.each([
+    '4222222222222',
+    '42222222222226',
+    '422222222222226',
+    '4222222222222220',
+    '42222222222222220',
+    '422222222222222224',
+    '4222222222222222224',
+    '4222 222222 22226',
+    '4222.2222.2222.2220',
+    '4222-222222-2226',
+  ])('redacts card candidate %s', (card) => {
+    expect(redactPiiPatterns(card)).toBe('[credit_card]');
+  });
+
+  it('distinguishes a timestamp, a long ID and an international phone number', () => {
+    expect(redactPiiPatterns('1700000000000')).toBe('1700000000000');
+    expect(redactPiiPatterns('123456789012345678901')).toBe('123456789012345678901');
+    expect(redactPiiPatterns('+123456789012345')).toBe('[phone]');
+  });
+
   it('does not treat pipe as a valid TLD character in emails', () => {
     expect(redactPiiPatterns('Invalid: user@example.c|m')).toBe(
       'Invalid: user@example.c|m',

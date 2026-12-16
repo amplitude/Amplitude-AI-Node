@@ -351,7 +351,7 @@ export async function buildCursorEvents(
 
 type FlushContext = {
   dir: string;
-  env: LocalEnv;
+  envForRoot: (root: string | undefined) => LocalEnv;
   options: CursorHookOptions;
   stderr: (t: string) => void;
   result: CursorHookResult;
@@ -384,7 +384,7 @@ async function flushSpool(ctx: FlushContext, name: string): Promise<void> {
     const sizes = batches.map((b) => statSync(b).size);
     const records = batches.flatMap(readSpool);
     const root = records.find((r) => r.root)?.root;
-    const env = withLocalEnv(ctx.env, root, ctx.stderr, 'cursor');
+    const env = ctx.envForRoot(root);
     const dryRun = ctx.options.dryRun ?? ['1', 'true'].includes((env.AMPLITUDE_AI_HOOK_DRY_RUN ?? '').toLowerCase());
     const apiKey = env.AMPLITUDE_AI_API_KEY || env.AMPLITUDE_API_KEY || '';
     const userId =
@@ -479,7 +479,9 @@ export async function runCursorHook(input: CursorHookInput, options: CursorHookO
     }
     appendRecord(dir, record.c, record);
     result.spooled = true;
-    const ctx: FlushContext = { dir, env: processEnv, options, stderr, result };
+    const envForRoot = (spoolRoot: string | undefined) =>
+      spoolRoot === root ? env : withLocalEnv(processEnv, spoolRoot, stderr, 'cursor');
+    const ctx: FlushContext = { dir, envForRoot, options, stderr, result };
     if (record.e === 'subagentStop' && record.child) {
       appendRecord(dir, record.child, { e: 'subagentLink', c: record.child, t: now, type: record.type, parent: record.c });
       await flushSpool(ctx, safeName(record.child));
