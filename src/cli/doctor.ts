@@ -125,8 +125,8 @@ const agentContextChecks = (env: Env): DoctorCheck[] => {
       runtime == null
         ? 'acceptUnsignedHttp=false (key configuration is invalid): the SDK ignores it and treats unsigned x-amplitude-* headers as untrusted.'
         : runtime.acceptUnsignedHttp
-          ? 'acceptUnsignedHttp=true (no signing keys): extractContext adopts unsigned x-amplitude-* headers. Deprecated: the next major release treats unsigned HTTP context as untrusted.'
-          : 'acceptUnsignedHttp=false (signing keys configured): unsigned x-amplitude-* headers are untrusted. Adopting unsigned HTTP context is deprecated and ends in the next major release.',
+          ? 'acceptUnsignedHttp=true (explicit opt-in): extractContext adopts unsigned x-amplitude-* headers. This option is deprecated.'
+          : 'acceptUnsignedHttp=false (default): unsigned x-amplitude-* headers are untrusted.',
   });
 
   try {

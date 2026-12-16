@@ -83,7 +83,7 @@ export type InboundContext = {
 /**
  * Apply the trust rules to the output of an `extract*` helper. IDs are
  * adopted only when the extractor returned them (a verified context, or
- * unsigned HTTP during its deprecation window); an untrusted context only
+ * unsigned HTTP with explicit opt-in); an untrusted context only
  * contributes peer IDs. Trust is always derived from the verify result.
  */
 export function resolveInboundContext(context: AgentContext | null | undefined): InboundContext | null {
