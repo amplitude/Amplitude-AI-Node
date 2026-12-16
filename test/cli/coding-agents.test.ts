@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CODEX_STOP_COMMAND,
   CURSOR_HOOK_COMMAND,
@@ -24,6 +24,11 @@ import { parseLocalEnv, withLocalEnv } from '../../src/cli/hook-codex.js';
 import { PROP_SESSION_TRIGGER } from '../../src/core/constants.js';
 import { mapCodexRollout } from '../../src/integrations/codex-rollout.js';
 import { resolveSessionTrigger } from '../../src/integrations/session-trigger.js';
+
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return { ...actual, spawnSync: vi.fn(actual.spawnSync) };
+});
 
 const TEMPLATES = join(__dirname, '../../examples/coding-agents');
 const SHARED = join(__dirname, '../../../AA-152843-shared');
@@ -850,6 +855,42 @@ describe('coding-agents doctor', () => {
     expect(hooks.detail).toContain('beforeSubmitPrompt');
     init({ harnesses: ['cursor'], apiKey: SECRET });
     expect(byName()['coding_agents.cursor_api_key']!.ok).toBe(true);
+  });
+
+  it('resolves the generated Cursor hook from the supplied PATH', () => {
+    init({ harnesses: ['cursor'] });
+    writeFileSync(join(home, 'npx'), '');
+    const check = runCodingAgentsDoctor(repo, { env: { PATH: home }, home }).checks.find(
+      (c) => c.name === 'coding_agents.cursor_hook_command',
+    );
+    expect(check).toMatchObject({ ok: true, detail: 'npx resolves' });
+  });
+
+  it('rejects a Cursor hook program with glob characters without starting a process', () => {
+    const program = 'npx[0]';
+    writeFileSync(join(home, program), '');
+    mkdirSync(join(repo, '.cursor'));
+    writeFileSync(
+      join(repo, '.cursor/hooks.json'),
+      JSON.stringify({ version: 1, hooks: { stop: [{ command: `${program} amplitude-ai hook cursor` }] } }),
+    );
+
+    const spawn = vi.mocked(spawnSync);
+    spawn.mockClear();
+    spawn.mockImplementation(() => {
+      throw new Error('Cursor hook program checks must not start a process');
+    });
+    try {
+      const check = runCodingAgentsDoctor(repo, {
+        env: { PATH: home },
+        home,
+        git: () => ({ status: 1, stdout: '' }),
+      }).checks.find((c) => c.name === 'coding_agents.cursor_hook_command');
+      expect(check).toMatchObject({ ok: false, detail: `${program} is not installed` });
+      expect(spawn).not.toHaveBeenCalled();
+    } finally {
+      spawn.mockReset();
+    }
   });
 
   it('checks the Gemini CLI export and its header', () => {
