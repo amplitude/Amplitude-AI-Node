@@ -164,7 +164,7 @@ const ai = new AmplitudeAI({
 // Prints: [amplitude-ai] [Agent] AI Response | model=gpt-4o | tokens=847 | cost=$0.0042 | latency=1,203ms
 ```
 
-> **Tip:** Call `enableLivePriceUpdates()` at startup so cost tracking stays accurate when new models are released. See [Cache-Aware Cost Tracking](#cache-aware-cost-tracking).
+> **Tip:** Opt into runtime price updates from the third-party genai-prices catalog by calling `enableLivePriceUpdates()` at startup. See [Cache-Aware Cost Tracking](#cache-aware-cost-tracking).
 
 ### Current Limitations
 
@@ -982,7 +982,7 @@ s.trackAiMessage(response.content, 'gpt-4o', 'openai', latencyMs, {
 > enableLivePriceUpdates(); // fetches latest prices from genai-prices GitHub repo hourly
 > ```
 >
-> This makes periodic HTTPS requests to `raw.githubusercontent.com` (~26 KB each). Only enable in environments where outbound network access is permitted.
+> This downloads the third-party price catalog from `raw.githubusercontent.com` at runtime, with a 2 MiB limit per update. Only enable in environments where outbound network access is permitted.
 
 ## Semantic Cache Tracking
 
@@ -2396,7 +2396,7 @@ await session.run(async () => {
 
 Set the same `AMPLITUDE_AI_CONTEXT_KEYS` (a JSON object of key ID to secret, at least 32 bytes each) on both services to sign the context. A context whose signature verifies is trusted: the receiver adopts the caller's session, user, parent agent and trace ID. Anything else is untrusted: the receiver keeps its own session and trace and records the caller as `[Agent] Peer Agent ID`, `[Agent] Peer Session ID` and `[Agent] Peer Trace ID`. Every event also carries `[Agent] Context Trust`, `[Agent] Context Verify Result`, `[Agent] Actor Type` and `[Agent] Identity Type`.
 
-`injectContext()` includes the end-user ID by default, so only send it to services you operate. During this release, a receiver without signing keys still adopts unsigned `x-amplitude-*` headers in `extractContext`, with a one-time deprecation warning and `[Agent] Context Verify Result = unsigned`; a receiver with keys treats them as untrusted. The context carries the session's exact trace ID (`x-trace-id`, signed with the rest), plus `traceparent` when the trace is hex, so the receiver's Trace ID or Peer Trace ID matches the caller's. The next major release treats unsigned HTTP context as untrusted.
+`injectContext()` includes the end-user ID by default, so only send it to services you operate. By default, `extractContext` treats unsigned `x-amplitude-*` headers as untrusted peer context. Configure signing keys on both services to join sessions, or explicitly set `acceptUnsignedHttp: true` on trusted internal routes. The context carries the session's exact trace ID (`x-trace-id`, signed with the rest), plus `traceparent` when the trace is hex, so the receiver's Trace ID or Peer Trace ID matches the caller's.
 
 ### Agents in other processes (A2A and ACP)
 
