@@ -11,7 +11,7 @@ const EMAIL_RE = new RegExp(
 const PHONE_RE = /\b\(?([0-9]{3})\)?[-. ]?([0-9]{3})[-. ]?([0-9]{4})\b/g;
 // Keep the previous 16-digit shapes and checksum other 13–19 digit candidates.
 const LEGACY_CREDIT_CARD_RE = /^(?:\d{4}[-\s]?){3}\d{4}$/;
-const CREDIT_CARD_RE = /\b\d(?:[ .\t-]?\d){12,18}(?![ .\t-]?\d)\b/g;
+const CREDIT_CARD_RE = /\b(?:\d(?:[ .\t-]?\d){12,18}(?![ .\t-]?\d)|(?:\d{4}[-\s]?){3}\d{4})\b/g;
 
 function redactCardNumber(candidate) {
   if (LEGACY_CREDIT_CARD_RE.test(candidate)) return '[credit_card]';
