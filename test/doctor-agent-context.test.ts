@@ -153,6 +153,17 @@ describe('doctor --verify', () => {
     );
   });
 
+  it('reports the context decision for the supplied binding requirements', () => {
+    const bound = mintContext({ sessionId: 'test-session', policy: signer, bindContext: true, recipient: 'seller' });
+    const now = Math.floor(Date.now() / 1000);
+    const options = { env, now, requireBinding: true, recipient: 'seller', expectedDirection: 'request' as const };
+    expect(runVerify(JSON.stringify(bound), options).verify_result).toBe('ok');
+    expect(runVerify(JSON.stringify(bound), { ...options, recipient: 'other' }).verify_result).toBe('binding_mismatch');
+    expect(runVerify(JSON.stringify(bound), { ...options, expectedDirection: 'response' }).verify_result).toBe('binding_mismatch');
+    const unbound = mintContext({ sessionId: 'test-session', policy: signer });
+    expect(runVerify(JSON.stringify(unbound), options).verify_result).toBe('binding_mismatch');
+  });
+
   it('explains an unsigned context', () => {
     const headers = { 'x-amplitude-session-id': 's-1' };
     expect(runVerify(JSON.stringify(headers), { env: {}, now: NOW })).toMatchObject({

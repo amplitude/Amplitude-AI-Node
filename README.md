@@ -1760,7 +1760,7 @@ To see why a receiver doesn't trust a context, pass what it received (an A2A `me
 amplitude-ai doctor --verify '{"x-amplitude-session-id":"s-1","x-amplitude-context-sig":"alg=HS256;kid=k1;..."}'
 ```
 
-It verifies with the keys in the environment and prints `transport`, `verify_result`, `trust`, `kid`, `iat`, `exp`, `clock_delta_seconds` (`now - iat`) and an `explanation` such as `expired 161 s ago (60 s skew allowed)` or `kid k1 is not in AMPLITUDE_AI_CONTEXT_KEYS (configured: k2)`. The transport is detected from the keys; `--transport a2a|acp|http` overrides it, and `--json` prints the same fields as JSON. It exits 1 unless the result is `ok`.
+It verifies with the keys in the environment and prints `transport`, `verify_result`, `trust`, `kid`, `iat`, `exp`, `clock_delta_seconds` (`now - iat`) and an `explanation` such as `expired 161 s ago (60 s skew allowed)` or `kid k1 is not in AMPLITUDE_AI_CONTEXT_KEYS (configured: k2)`. The transport is detected from the keys; `--transport a2a|acp|http` overrides it. Use `--recipient ID` and `--direction request|response` to verify the corresponding binding. Add `--require-binding` to match a strict receiver. `--json` prints the same fields as JSON. It exits 1 unless the result is `ok`.
 
 ### Status
 
@@ -2412,10 +2412,10 @@ import {
 // Caller, inside session.run(). No user ID is sent by default.
 message.metadata = injectA2aMetadata(message.metadata);
 const reply = await client.sendMessage({ message });
-s.trackToolCall('call_seller', latencyMs, true, { peer: extractA2aMetadata(reply.metadata) });
+s.trackToolCall('call_seller', latencyMs, true, { peer: extractA2aMetadata(reply.metadata, { expectedDirection: 'response' }) });
 
 // Receiver
-const session = agent.session({ context: extractA2aMetadata(message.metadata) });
+const session = agent.session({ context: extractA2aMetadata(message.metadata, { expectedDirection: 'request' }) });
 await session.run(async () => ({ ...result, metadata: injectA2aResponseMetadata(result.metadata) }));
 
 // AgentCard: advertise the optional extension
@@ -2431,8 +2431,9 @@ amplitude.track('Checkout Completed', { orderId, ...contextProperties() });
 - **Responses.** `injectA2aResponseMetadata`, `injectAcpResultMeta` and `injectResponseHeaders` return the receiver's context. On the caller, `trackToolCall(..., { peer })` or `peerProperties(extracted)` attaches it to that one call, so parallel calls to several peers never mix.
 - **ACP.** `injectAcpMeta` / `extractAcpMeta` on `params._meta`, `injectAcpResultMeta` on the result.
 - **Browsers and mobile apps.** A backend mints a signed context with `mintContext({ sessionId, userId })`; the client forwards it unchanged.
+- **Signed binding.** Once both ends support binding, send with `{ bindContext: true, recipient: 'seller' }` and receive with a policy that sets `recipient: 'seller'` and `requireBinding: true`. Set the expected direction when extracting directly. Existing unbound signatures can be used by any key holder until they expire. For peers outside the trust boundary, pass a policy with no signing keys and pass `identity: 'none'`.
 - **Debugging.** `amplitude-ai doctor` checks the key and salt configuration, and `amplitude-ai doctor --verify '<envelope JSON>'` explains why a context isn't trusted (see [Doctor CLI](#doctor-cli)).
-- The wire format and signing match the Python SDK. Spec: https://amplitude.com/docs/amplitude-ai/agent-analytics/agent-context-v1.
+- The default wire format and signing match the Python SDK. Spec: https://amplitude.com/docs/amplitude-ai/agent-analytics/agent-context-v1.
 
 ## Middleware
 

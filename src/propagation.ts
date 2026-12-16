@@ -10,6 +10,7 @@ import {
   buildEnvelope,
   type ContextPolicy,
   type ContextTransport,
+  type ContextDirection,
   encodeContext,
   extractAgentContext,
   HTTP_CONTEXT_HEADERS,
@@ -82,8 +83,10 @@ export type ContextInjectOptions = {
    * deprecation window, the raw user ID is still sent unsigned.
    */
   includeIdentity?: boolean;
-  /** The peer's AgentCard URL or agent ID, for `identity: 'pairwise'`. */
+  /** The exact peer ID used by pairwise identity or signed context binding. */
   recipient?: string | null;
+  /** Opt in after receivers support transport, recipient and direction binding. */
+  bindContext?: boolean;
   /** Declare who is acting. Receivers honour it only from a signed context. */
   actorType?: ActorType | null;
   /** Defaults to the active session's policy, else `ContextPolicy.fromEnv()`. */
@@ -97,6 +100,8 @@ export type AgentProtocolOptions = ContextInjectOptions;
 
 /** Options for the `extract*` helpers. */
 export type ContextExtractOptions = {
+  /** Compare the direction on bound context to the direction expected here. */
+  expectedDirection?: ContextDirection;
   /** Defaults to the active session's policy, else `ContextPolicy.fromEnv()`. */
   policy?: ContextPolicy | null;
   /** Unix seconds used for expiry checks; defaults to now. */
@@ -119,6 +124,7 @@ type OutboundSpec = {
   identity: IdentityMode;
   actorType: ActorType | null;
   allowUnsignedRaw?: boolean;
+  direction?: ContextDirection;
 };
 
 /**
@@ -135,6 +141,9 @@ function _outbound(
   const build = {
     identity: spec.identity,
     recipient: options.recipient,
+    bindContext: options.bindContext,
+    direction: spec.direction ?? ('request' as const),
+    transport,
     actorType: spec.actorType,
     policy,
     ttl: options.ttl,
@@ -149,7 +158,6 @@ function _outbound(
     parentAgentId: ctx.agentId,
     userId: ctx.userId,
     traceId: ctx.traceId,
-    transport,
   });
 }
 
@@ -384,9 +392,11 @@ function _injectInto(
   transport: ContextTransport,
   target: Record<string, unknown> | null | undefined,
   options: ContextInjectOptions,
+  direction: ContextDirection = 'request',
 ): Record<string, unknown> {
   const result: Record<string, unknown> = target ? { ...target } : {};
   const built = _outbound(transport, options, {
+    direction,
     identity: _identityMode(options, 'none'),
     actorType: options.actorType ?? null,
   });
@@ -491,10 +501,11 @@ export function extractAcpMeta(meta: unknown, options: ContextExtractOptions = {
 }
 
 /** Options for the response `inject*` helpers. Responses never carry `actorType`. */
-export type ContextResponseOptions = Pick<ContextInjectOptions, 'identity' | 'recipient' | 'policy' | 'ttl'>;
+export type ContextResponseOptions = Pick<ContextInjectOptions, 'identity' | 'recipient' | 'policy' | 'ttl' | 'bindContext'>;
 
 function _responseOptions(options: ContextResponseOptions): ContextInjectOptions {
-  return { identity: options.identity, recipient: options.recipient, policy: options.policy, ttl: options.ttl };
+  const { identity, recipient, policy, ttl, bindContext } = options;
+  return { identity, recipient, policy, ttl, bindContext };
 }
 
 /**
@@ -507,7 +518,7 @@ export function injectA2aResponseMetadata(
   metadata?: Record<string, unknown> | null,
   options: ContextResponseOptions = {},
 ): Record<string, unknown> {
-  return _injectInto('a2a', metadata, _responseOptions(options));
+  return _injectInto('a2a', metadata, _responseOptions(options), 'response');
 }
 
 /** Add this agent's session context to an ACP result's `_meta`. See {@link injectA2aResponseMetadata}. */
@@ -515,7 +526,7 @@ export function injectAcpResultMeta(
   meta?: Record<string, unknown> | null,
   options: ContextResponseOptions = {},
 ): Record<string, unknown> {
-  return _injectInto('acp', meta, _responseOptions(options));
+  return _injectInto('acp', meta, _responseOptions(options), 'response');
 }
 
 /**
@@ -527,7 +538,7 @@ export function injectResponseHeaders(
   headers?: Record<string, string> | null,
   options: ContextResponseOptions = {},
 ): Record<string, string> {
-  return _injectInto('http', headers, _responseOptions(options)) as Record<string, string>;
+  return _injectInto('http', headers, _responseOptions(options), 'response') as Record<string, string>;
 }
 
 export type MintContextOptions = {
@@ -546,6 +557,8 @@ export type MintContextOptions = {
   /** Default `'raw'` when `userId` is set (the receiver holds the same key), else `'none'`. */
   identity?: IdentityMode;
   recipient?: string | null;
+  /** Sign the request binding. */
+  bindContext?: boolean;
   /** Seconds the signature stays valid. Default 300; refresh before it expires. */
   ttl?: number | null;
   policy?: ContextPolicy | null;
@@ -587,6 +600,7 @@ export function mintContext(options: MintContextOptions): Record<string, unknown
     userId: options.userId,
     identity: options.identity ?? (options.userId ? 'raw' : 'none'),
     recipient: options.recipient,
+    bindContext: options.bindContext,
     actorType: options.actorType ?? 'human',
     traceId: options.traceId,
     transport,

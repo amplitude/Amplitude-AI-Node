@@ -11,6 +11,7 @@ import {
   canonicalJson,
   canonicalRecipient,
   type ContextTransport,
+  type ContextDirection,
   ContextPolicy,
   contextTrust,
   encodeContext,
@@ -42,6 +43,8 @@ type Vectors = {
     wire: Record<string, unknown>;
     now: number;
     accept_unsigned_http: boolean;
+    recipient?: string;
+    expected_direction?: ContextDirection;
     expected: Record<string, string>;
   }>;
   pairwise: Array<{
@@ -86,9 +89,14 @@ const policy = new ContextPolicy({ signingKeys: vectors.keys, activeKid: 'k1' })
 
 function extract(c: Vectors['extract'][number]): AgentContext {
   const wire = structuredClone(c.wire);
-  if (c.transport === 'a2a') return extractA2aMetadata(wire, { policy, now: c.now });
-  if (c.transport === 'acp') return extractAcpMeta(wire, { policy, now: c.now });
-  return extractContext(wire, { policy, now: c.now, acceptUnsignedHttp: c.accept_unsigned_http });
+  const options = {
+    policy: c.recipient ? new ContextPolicy({ signingKeys: vectors.keys, activeKid: 'k1', recipient: c.recipient }) : policy,
+    now: c.now,
+    expectedDirection: c.expected_direction,
+  };
+  if (c.transport === 'a2a') return extractA2aMetadata(wire, options);
+  if (c.transport === 'acp') return extractAcpMeta(wire, options);
+  return extractContext(wire, { ...options, acceptUnsignedHttp: c.accept_unsigned_http });
 }
 
 describe('agent context v1 golden vectors', () => {

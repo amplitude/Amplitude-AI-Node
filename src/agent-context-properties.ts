@@ -50,6 +50,7 @@ const VERIFY_RESULTS: readonly string[] = [
   'unsigned',
   'unsupported_alg',
   'bad_signature',
+  'binding_mismatch',
   'unknown_kid',
   'expired',
   'not_yet_valid',

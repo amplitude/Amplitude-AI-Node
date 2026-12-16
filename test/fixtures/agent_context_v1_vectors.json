@@ -33,6 +33,7 @@
     "unsigned": "untrusted",
     "unsupported_alg": "untrusted",
     "bad_signature": "untrusted",
+    "binding_mismatch": "untrusted",
     "unknown_kid": "untrusted",
     "expired": "untrusted",
     "not_yet_valid": "untrusted",
@@ -187,6 +188,96 @@
     }
   ],
   "extract": [
+    {
+      "name": "bound/audience",
+      "transport": "a2a",
+      "now": 1800000000,
+      "accept_unsigned_http": false,
+      "recipient": "different-agent",
+      "expected_direction": "response",
+      "wire": {
+        "com.amplitude/context": {
+          "session_id": "sess-buyer-1",
+          "parent_agent_id": "buyer-agent",
+          "identity_type": "none",
+          "trace_id": "4bf92f35-77b3-4da6-a3ce-929d0e0e4736",
+          "alg": "HS256",
+          "kid": "k1",
+          "iat": 1800000000,
+          "exp": 1800000300,
+          "recipient": "seller-agent",
+          "transport": "a2a",
+          "direction": "response",
+          "sig": "yjlz_qPqtz1cHQsjMYYB7I2w5TWURW-oWRzC3DGsq08"
+        }
+      },
+      "expected": {
+        "verify_result": "binding_mismatch",
+        "peer_agent_id": "buyer-agent",
+        "peer_session_id": "sess-buyer-1",
+        "peer_trace_id": "4bf92f35-77b3-4da6-a3ce-929d0e0e4736",
+        "actor_type": "agent",
+        "identity_type": "none"
+      }
+    },
+    {
+      "name": "bound/direction",
+      "transport": "a2a",
+      "now": 1800000000,
+      "accept_unsigned_http": false,
+      "recipient": "seller-agent",
+      "expected_direction": "request",
+      "wire": {
+        "com.amplitude/context": {
+          "session_id": "sess-buyer-1",
+          "parent_agent_id": "buyer-agent",
+          "identity_type": "none",
+          "trace_id": "4bf92f35-77b3-4da6-a3ce-929d0e0e4736",
+          "alg": "HS256",
+          "kid": "k1",
+          "iat": 1800000000,
+          "exp": 1800000300,
+          "recipient": "seller-agent",
+          "transport": "a2a",
+          "direction": "response",
+          "sig": "yjlz_qPqtz1cHQsjMYYB7I2w5TWURW-oWRzC3DGsq08"
+        }
+      },
+      "expected": {
+        "verify_result": "binding_mismatch",
+        "peer_agent_id": "buyer-agent",
+        "peer_session_id": "sess-buyer-1",
+        "peer_trace_id": "4bf92f35-77b3-4da6-a3ce-929d0e0e4736",
+        "actor_type": "agent",
+        "identity_type": "none"
+      }
+    },
+    {
+      "name": "bound/transport",
+      "transport": "acp",
+      "now": 1800000000,
+      "accept_unsigned_http": false,
+      "recipient": "seller-agent",
+      "expected_direction": "response",
+      "wire": {
+        "com.amplitude/session-id": "sess-buyer-1",
+        "com.amplitude/parent-agent-id": "buyer-agent",
+        "com.amplitude/identity-type": "none",
+        "com.amplitude/trace-id": "4bf92f35-77b3-4da6-a3ce-929d0e0e4736",
+        "com.amplitude/context-recipient": "seller-agent",
+        "com.amplitude/context-transport": "a2a",
+        "com.amplitude/context-direction": "response",
+        "com.amplitude/sig": "alg=HS256;kid=k1;iat=1800000000;exp=1800000300;sig=yjlz_qPqtz1cHQsjMYYB7I2w5TWURW-oWRzC3DGsq08"
+      },
+      "expected": {
+        "verify_result": "binding_mismatch",
+        "peer_agent_id": "buyer-agent",
+        "peer_session_id": "sess-buyer-1",
+        "peer_trace_id": "4bf92f35-77b3-4da6-a3ce-929d0e0e4736",
+        "actor_type": "human",
+        "identity_type": "none"
+      }
+    },
     {
       "name": "a2a/ok",
       "transport": "a2a",

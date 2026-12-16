@@ -919,10 +919,10 @@ import {
 // Caller, inside session.run(). The end-user ID is not sent by default.
 message.metadata = injectA2aMetadata(message.metadata);
 const reply = await client.sendMessage({ message });
-s.trackToolCall('call_seller', latencyMs, true, { peer: extractA2aMetadata(reply.metadata) });
+s.trackToolCall('call_seller', latencyMs, true, { peer: extractA2aMetadata(reply.metadata, { expectedDirection: 'response' }) });
 
 // Receiver
-const session = agent.session({ context: extractA2aMetadata(message.metadata) });
+const session = agent.session({ context: extractA2aMetadata(message.metadata, { expectedDirection: 'request' }) });
 await session.run(async () => {
   const result = await handle(message);
   return { ...result, metadata: injectA2aResponseMetadata(result.metadata) };
@@ -937,6 +937,7 @@ Rules for the coding agent:
 - **Identity.** A2A and ACP send no user ID by default. `identity: 'pairwise'` with `recipient` (the peer's AgentCard URL or agent ID) sends a stable per-recipient pseudonym and needs `AMPLITUDE_AI_PAIRWISE_SALTS`; `identity: 'raw'` sends the user ID and requires a signing key.
 - **Replies link both ways.** The receiver returns its context with `injectA2aResponseMetadata`, `injectAcpResultMeta` or `injectResponseHeaders`. The caller attaches it to that one call with `trackToolCall(..., { peer })` or `peerProperties(extracted)`, which is safe when one agent fans out to several peers at once.
 - **Business events.** Spread `contextProperties()` into product events tracked with the Amplitude SDK, for example `amplitude.track('Checkout Completed', { orderId, ...contextProperties() })`, so outcomes join the agent session. It returns `{}` outside a session and never includes the user ID. For an outcome tracked later or in another service, use `contextProperties({ context: extracted })`.
+- **Signed binding.** After updating both peers, send with `bindContext: true` and the peer's exact `recipient`. Receive with a policy naming its own `recipient` and `requireBinding: true`, and specify the expected direction. An unbound signature can be presented to any key holder until it expires. For a peer outside the trust boundary, pass a policy without signing keys and pass `identity: 'none'`.
 - **ACP and HTTP.** ACP uses `injectAcpMeta` / `extractAcpMeta` on `params._meta`. HTTP uses `injectContext` / `extractContext`, or `createAmplitudeAIMiddleware({ ..., acceptContext: true })`. By default, `extractContext` treats unsigned HTTP headers as untrusted peer context. Configure signing keys on both services to join sessions, or explicitly set `acceptUnsignedHttp: true` on trusted internal routes. The middleware never adopts unsigned headers.
 - **Browsers and mobile apps** can't hold a key: their backend mints a signed context with `mintContext({ sessionId, userId })` and the client forwards it unchanged.
 - **Advertise it.** An A2A server adds the optional (`required: false`) extension to its AgentCard with `declareA2aExtension(agentCard)`.

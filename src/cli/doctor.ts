@@ -6,12 +6,14 @@ import {
   AGENT_CONTEXT_MIN_SECRET_BYTES,
   _inspectAgentContext,
   ContextPolicy,
+  type ContextDirection,
   type ContextTransport,
   type ContextTrust,
   contextTrust,
   ENV_CONTEXT_ACTIVE_KID,
   ENV_CONTEXT_KEYS,
   ENV_PAIRWISE_SALTS,
+  isValidContextId,
   type VerifyResult,
 } from '../agent-context.js';
 import { redactPiiPatterns } from '../core/privacy.js';
@@ -56,12 +58,12 @@ const _keysPolicy = (env: Env): ContextPolicy =>
   });
 
 /** The policy the runtime builds: keys, active kid and pairwise salts together. */
-const _runtimePolicy = (env: Env): ContextPolicy =>
+const _runtimePolicy = (env: Env, binding: { recipient?: string; requireBinding?: boolean } = {}): ContextPolicy =>
   ContextPolicy.fromEnv({
     [ENV_CONTEXT_KEYS]: env[ENV_CONTEXT_KEYS],
     [ENV_CONTEXT_ACTIVE_KID]: env[ENV_CONTEXT_ACTIVE_KID],
     [ENV_PAIRWISE_SALTS]: env[ENV_PAIRWISE_SALTS],
-  });
+  }, binding);
 
 const _list = (items: readonly unknown[]): string =>
   items.length > 0 ? items.join(', ') : 'none';
@@ -170,6 +172,9 @@ type VerifyReport = {
 
 type VerifyOptions = {
   transport?: ContextTransport;
+  recipient?: string;
+  requireBinding?: boolean;
+  expectedDirection?: ContextDirection;
   env?: Env;
   /** Unix seconds; defaults to now. */
   now?: number;
@@ -210,6 +215,12 @@ const runVerify = (input: string, options: VerifyOptions = {}): VerifyReport => 
   if (options.transport != null && !TRANSPORTS.includes(options.transport)) {
     return _malformed(null, `unknown transport ${JSON.stringify(String(options.transport).slice(0, 16))}: use a2a, acp or http`);
   }
+  if ((options.recipient !== undefined || options.requireBinding) && !isValidContextId(options.recipient)) {
+    return _malformed(options.transport ?? null, 'expected a valid recipient ID');
+  }
+  if (options.expectedDirection !== undefined && !['request', 'response'].includes(options.expectedDirection)) {
+    return _malformed(options.transport ?? null, 'expected direction request or response');
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(input);
@@ -232,7 +243,7 @@ const runVerify = (input: string, options: VerifyOptions = {}): VerifyReport => 
   try {
     _keysPolicy(env);
     try {
-      policy = _runtimePolicy(env);
+      policy = _runtimePolicy(env, { recipient: options.recipient, requireBinding: options.requireBinding });
     } catch (e) {
       policy = new ContextPolicy({ acceptUnsignedHttp: false });
       configNote = ` (the agent context configuration is invalid and ignored, as at runtime: ${_errorMessage(e)})`;
@@ -246,7 +257,7 @@ const runVerify = (input: string, options: VerifyOptions = {}): VerifyReport => 
     transport === 'http'
       ? _httpWire(Object.fromEntries(Object.entries(parsed).map(([k, v]) => [k.toLowerCase(), v])))
       : parsed;
-  const inspected = _inspectAgentContext(transport, wire, policy, now);
+  const inspected = _inspectAgentContext(transport, wire, policy, now, options.expectedDirection);
   if (inspected.result === 'none') {
     return _malformed(transport, `no ${transport} agent context fields found in the envelope`);
   }
@@ -269,6 +280,9 @@ const runVerify = (input: string, options: VerifyOptions = {}): VerifyReport => 
       break;
     case 'unknown_kid':
       explanation = `kid ${kidName} is not in ${ENV_CONTEXT_KEYS} (configured: ${_list(policy.kids)})`;
+      break;
+    case 'binding_mismatch':
+      explanation = 'context binding does not match the expected recipient, transport or direction';
       break;
     case 'bad_signature':
       explanation = `signature does not match key ${kidName}: payload altered or wrong secret`;
