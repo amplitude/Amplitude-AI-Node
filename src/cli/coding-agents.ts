@@ -24,7 +24,16 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { codexHookDir } from './hook-codex.js';
 import { cursorSpoolDir, pendingConversations } from './hook-cursor.js';
-import { LOCAL_ENV_PATH, findLocalEnv, parseLocalEnv } from './local-env.js';
+import {
+  LOCAL_ENV_PATH,
+  REPO_SETTINGS_PATH,
+  findLocalEnv,
+  localEnvTracking,
+  mergeRepoSettings,
+  parseLocalEnv,
+  readLocalEnv,
+  readRepoSettings,
+} from './local-env.js';
 import {
   type OutcomesWorkflowState,
   PREVIOUS_OUTCOMES_WORKFLOW_SHA256,
@@ -151,6 +160,7 @@ export type CodingAgentsInitResult = {
   ok: boolean;
   dryRun: boolean;
   region: CodingAgentsRegion;
+  privacy: CodingAgentsPrivacy;
   harnesses: CodingAgentHarness[];
   changes: CodingAgentsChange[];
   warnings: string[];
@@ -220,15 +230,67 @@ export function geminiTelemetrySettings(privacy: CodingAgentsPrivacy, region: Co
   };
 }
 
+function shellLocalEnvPath(): string[] {
+  return [
+    '  local root tracked',
+    '  root="$(git rev-parse --show-toplevel 2>/dev/null)" || root=',
+    `  if [ -n "$root" ] && tracked="$(git -C "$root" ls-files -- ${LOCAL_ENV_PATH} 2>/dev/null)" && [ -z "$tracked" ]; then`,
+    `    local_env="$root/${LOCAL_ENV_PATH}"`,
+    '  fi',
+  ];
+}
+
+function shellApiKey(): string[] {
+  return [
+    '  local key="${AMPLITUDE_AI_API_KEY:-}" local_env=',
+    '  if [ -z "$key" ]; then',
+    ...shellLocalEnvPath().map((line) => `  ${line}`),
+    '    if [ -n "$local_env" ] && [ -r "$local_env" ]; then',
+    `      key="$(sed -n 's/^AMPLITUDE_AI_API_KEY=//p' "$local_env" | tail -n 1)"`,
+    '    fi',
+    '  fi',
+  ];
+}
+
+function shellEndUser(value: string): string {
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
+export function gooseShellFunction(endpoint: string, enduser: string, privacy: CodingAgentsPrivacy): string[] {
+  const assignments = [
+    `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=${endpoint}`,
+    'OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20$key"',
+    `OTEL_RESOURCE_ATTRIBUTES=${shellEndUser(`enduser.id=${enduser}`)}`,
+    'OTEL_SERVICE_NAME=goose',
+    `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=${privacy === 'full'}`,
+  ];
+  return ['goose() {', ...shellApiKey(), ...assignments.map((line) => `  ${line} \\`), '  command goose "$@"', '}'];
+}
+
+function geminiLocalEnvInstructions(): string[] {
+  const exports = ['GEMINI_TELEMETRY_OTLP_HEADERS', 'OTEL_RESOURCE_ATTRIBUTES'].map((key) =>
+    `  export ${key}="\${${key}:-$(sed -n 's/^${key}=//p' "$local_env" | tail -n 1)}"`,
+  );
+  return [
+    'amplitude_gemini_env() {',
+    '  local local_env=',
+    ...shellLocalEnvPath(),
+    '  [ -n "$local_env" ] && [ -r "$local_env" ] || return 1',
+    ...exports,
+    '}',
+    'amplitude_gemini_env',
+  ];
+}
+
 /** The Copilot CLI wrapper `init` prints: telemetry variables scoped to one `copilot` run. */
 export function copilotShellFunction(endpoint: string, enduser: string, privacy: CodingAgentsPrivacy): string[] {
   return [
     'copilot() {',
-    `  local key="\${AMPLITUDE_AI_API_KEY:-$(sed -n 's/^AMPLITUDE_AI_API_KEY=//p' "$(git rev-parse --show-toplevel 2>/dev/null)/${LOCAL_ENV_PATH}" 2>/dev/null)}"`,
+    ...shellApiKey(),
     '  COPILOT_OTEL_ENABLED=true \\',
     `  OTEL_EXPORTER_OTLP_ENDPOINT=${endpoint} \\`,
     '  OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20$key" \\',
-    `  OTEL_RESOURCE_ATTRIBUTES="enduser.id=${enduser}" \\`,
+    `  OTEL_RESOURCE_ATTRIBUTES=${shellEndUser(`enduser.id=${enduser}`)} \\`,
     ...(privacy === 'full' ? ['  OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true \\'] : []),
     '  command copilot "$@"',
     '}',
@@ -395,12 +457,13 @@ function detectIndent(text: string): string | number {
 }
 
 /** Sets `KEY=value` lines in an env file, keeping other lines and comments. */
-export function mergeEnvFile(text: string, updates: Record<string, string>): string {
+export function mergeEnvFile(text: string, updates: Record<string, string>, remove: readonly string[] = []): string {
   const remaining = new Map(Object.entries(updates));
   const lines = text ? text.replace(/\n$/, '').split('\n') : ['# Amplitude Agent Analytics (gitignored; never commit)'];
-  const out = lines.map((line) => {
+  const out = lines.flatMap((line) => {
     const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(line);
     const key = m?.[1];
+    if (key && remove.includes(key)) return [];
     if (key && remaining.has(key)) {
       const value = remaining.get(key) as string;
       remaining.delete(key);
@@ -453,28 +516,48 @@ class Writer {
 
 const isRegion = (v: string | undefined): v is CodingAgentsRegion => v === 'us' || v === 'eu';
 
-/** The region a previous `init` set up, from `.amplitude-ai/local.env` or the Claude Code or Gemini CLI endpoint. */
-export function existingCodingAgentsRegion(cwd: string): CodingAgentsRegion | null {
-  const localEnvPath = join(cwd, LOCAL_ENV_PATH);
-  if (existsSync(localEnvPath)) {
-    try {
-      const local = parseLocalEnv(readFileSync(localEnvPath, 'utf8'));
-      const zone = (local.AMPLITUDE_REGION || local.AMPLITUDE_SERVER_ZONE || '').toLowerCase();
-      if (isRegion(zone)) return zone;
-    } catch {
-      // Fall through to the Claude Code settings.
-    }
-  }
+function previousTelemetrySettings(cwd: string) {
   const settings = readJsonFile(join(cwd, CLAUDE_SETTINGS_PATH));
-  const env = settings.ok && settings.value && isObject(settings.value.env) ? settings.value.env : {};
-  const gemini = readJsonFile(join(cwd, GEMINI_SETTINGS_PATH));
-  const telemetry = gemini.ok && gemini.value && isObject(gemini.value.telemetry) ? gemini.value.telemetry : {};
-  for (const value of [...Object.values(env), telemetry.otlpEndpoint]) {
-    if (typeof value !== 'string') continue;
-    if (value.includes(`//${amplitudeHost('eu')}/`)) return 'eu';
-    if (value.includes(`//${amplitudeHost('us')}/`)) return 'us';
-  }
+  const claude = settings.ok && settings.value && isObject(settings.value.env) ? settings.value.env : {};
+  const geminiSettings = readJsonFile(join(cwd, GEMINI_SETTINGS_PATH));
+  const gemini = geminiSettings.ok && geminiSettings.value && isObject(geminiSettings.value.telemetry)
+    ? geminiSettings.value.telemetry : {};
+  return { claude, gemini };
+}
+
+function regionFromEndpoint(value: unknown): CodingAgentsRegion | null {
+  if (typeof value !== 'string') return null;
+  if (value.includes(`//${amplitudeHost('eu')}/`)) return 'eu';
+  if (value.includes(`//${amplitudeHost('us')}/`)) return 'us';
   return null;
+}
+
+/** The region a previous init set up, from repository or local settings. */
+export function existingCodingAgentsRegion(cwd: string): CodingAgentsRegion | null {
+  const shared = readRepoSettings(cwd);
+  const local = parseLocalEnv(readLocalEnv(findLocalEnv(cwd), () => {}));
+  return previousRegion(cwd, shared, local);
+}
+
+function previousRegion(cwd: string, shared: Record<string, string | undefined>, local: Record<string, string | undefined>) {
+  const zone = (shared.AMPLITUDE_SERVER_ZONE || local.AMPLITUDE_REGION || local.AMPLITUDE_SERVER_ZONE || '').toLowerCase();
+  if (isRegion(zone)) return zone;
+  const { claude, gemini } = previousTelemetrySettings(cwd);
+  return [...Object.values(claude), gemini.otlpEndpoint].map(regionFromEndpoint).find((region) => region !== null) ?? null;
+}
+
+function existingCodingAgentsPrivacy(cwd: string, shared: Record<string, string | undefined>, local: Record<string, string | undefined>): CodingAgentsPrivacy | null {
+  const choices = [shared.AMPLITUDE_AI_CONTENT_MODE, local.AMPLITUDE_AI_CONTENT_MODE]
+    .map((mode) => mode?.toLowerCase().trim());
+  const { claude, gemini } = previousTelemetrySettings(cwd);
+  if (regionFromEndpoint(claude.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT)) {
+    choices.push(PRIVACY_ONLY_CLAUDE_ENV.some((key) => key in claude) ? 'full' : 'metadata_only');
+  }
+  if (regionFromEndpoint(gemini.otlpEndpoint) && typeof gemini.logPrompts === 'boolean') {
+    choices.push(gemini.logPrompts ? 'full' : 'metadata_only');
+  }
+  if (choices.some((mode) => mode === 'metadata_only' || mode === 'metadata')) return 'metadata';
+  return choices.includes('full') ? 'full' : null;
 }
 
 function ensureGitignored(writer: Writer, cwd: string, entry: string): void {
@@ -522,9 +605,6 @@ export function runCodingAgentsInit(options: CodingAgentsInitOptions): CodingAge
   const cwd = resolve(options.cwd);
   const env = options.env ?? process.env;
   const harnesses = options.harnesses?.length ? [...new Set(options.harnesses)] : defaultCodingAgentHarnesses(cwd);
-  const privacy = options.privacy ?? 'full';
-  const envRegion = (env.AMPLITUDE_REGION ?? '').toLowerCase();
-  const region = options.region ?? (isRegion(envRegion) ? envRegion : (existingCodingAgentsRegion(cwd) ?? 'us'));
   const dryRun = options.dryRun ?? false;
   const force = options.force ?? false;
   const git = options.git ?? defaultGit;
@@ -532,6 +612,22 @@ export function runCodingAgentsInit(options: CodingAgentsInitOptions): CodingAge
   const writer = new Writer(cwd, dryRun);
   const warnings: string[] = [];
   const instructions: string[] = [];
+  const localEnvPath = join(cwd, LOCAL_ENV_PATH);
+  const localTracking = existsSync(localEnvPath) ? localEnvTracking(localEnvPath) : undefined;
+  const existingLocalEnvText = existsSync(localEnvPath)
+    ? readLocalEnv(localEnvPath, (warning) => warnings.push(warning), localTracking) : '';
+  const existingLocalEnv = parseLocalEnv(existingLocalEnvText);
+  const shared = readRepoSettings(cwd);
+  const previousPrivacy = existingCodingAgentsPrivacy(cwd, shared, existingLocalEnv);
+  const privacy = options.privacy ?? previousPrivacy ?? 'full';
+  const envRegion = (env.AMPLITUDE_REGION ?? '').toLowerCase();
+  const region = options.region ?? (isRegion(envRegion) ? envRegion : (previousRegion(cwd, shared, existingLocalEnv) ?? 'us'));
+  if (previousPrivacy && previousPrivacy !== privacy) {
+    warnings.push(`Content mode changed from ${previousPrivacy} to ${privacy}.`);
+  }
+  const writeShared = harnesses.includes('codex') || harnesses.includes('cursor');
+  const migrated = writeShared ? ['AMPLITUDE_AI_CONTENT_MODE', 'AMPLITUDE_SERVER_ZONE'] : [];
+
 
   const isRepo = git(['rev-parse', '--is-inside-work-tree'], cwd).stdout === 'true';
   const userId = options.userId || env.AMPLITUDE_USER_ID || git(['config', 'user.email'], cwd).stdout || '';
@@ -619,9 +715,6 @@ export function runCodingAgentsInit(options: CodingAgentsInitOptions): CodingAge
     }
   }
 
-  const localEnvPath = join(cwd, LOCAL_ENV_PATH);
-  const existingLocalEnvText = existsSync(localEnvPath) ? readFileSync(localEnvPath, 'utf8') : '';
-  const existingLocalEnv = parseLocalEnv(existingLocalEnvText);
   const localEnvUpdates: Record<string, string> = {};
   const localEnvUses: string[] = [];
 
@@ -666,6 +759,15 @@ export function runCodingAgentsInit(options: CodingAgentsInitOptions): CodingAge
     }
   }
 
+  if (writeShared) {
+    const config = {
+      AMPLITUDE_AI_CONTENT_MODE: privacy === 'metadata' ? 'metadata_only' : 'full',
+      AMPLITUDE_SERVER_ZONE: region === 'eu' ? 'EU' : 'US',
+    };
+    writer.write(REPO_SETTINGS_PATH, stringify(config), 'Codex and Cursor content mode and region (no secrets)');
+    instructions.push(`Commit ${REPO_SETTINGS_PATH} with the Codex and Cursor hook configuration.`);
+  }
+
   if (harnesses.includes('codex')) {
     const templateText = readCodingAgentsTemplate('codex-hooks.json', templatesDir);
     const template = JSON.parse(templateText) as JsonObject;
@@ -685,8 +787,6 @@ export function runCodingAgentsInit(options: CodingAgentsInitOptions): CodingAge
     }
 
     Object.assign(localEnvUpdates, {
-      AMPLITUDE_SERVER_ZONE: region === 'eu' ? 'EU' : 'US',
-      AMPLITUDE_AI_CONTENT_MODE: privacy === 'metadata' ? 'metadata_only' : 'full',
       ...(options.apiKey ? { AMPLITUDE_AI_API_KEY: options.apiKey } : {}),
     });
     localEnvUses.push('hook codex');
@@ -716,8 +816,6 @@ export function runCodingAgentsInit(options: CodingAgentsInitOptions): CodingAge
       writer.write(CURSOR_HOOKS_PATH, stringify(merged), detail);
     }
     Object.assign(localEnvUpdates, {
-      AMPLITUDE_SERVER_ZONE: region === 'eu' ? 'EU' : 'US',
-      AMPLITUDE_AI_CONTENT_MODE: privacy === 'metadata' ? 'metadata_only' : 'full',
       ...(options.apiKey ? { AMPLITUDE_AI_API_KEY: options.apiKey } : {}),
     });
     localEnvUses.push('hook cursor');
@@ -737,14 +835,15 @@ export function runCodingAgentsInit(options: CodingAgentsInitOptions): CodingAge
   }
 
   if (harnesses.includes('goose')) {
-    const lines = [
-      `export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=https://${amplitudeHost(region)}${GOOSE_TRACES_PATH}`,
-      'export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<AMPLITUDE_AI_API_KEY>"',
-      `export OTEL_RESOURCE_ATTRIBUTES="enduser.id=${userId ? encodeResourceValue(userId) : '<your email>'}"`,
-      'export OTEL_SERVICE_NAME=goose',
-    ];
-    if (privacy === 'full') lines.push('export OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true');
-    instructions.push(`goose: add to the shell profile that starts goose:\n  ${lines.join('\n  ')}`);
+    const endpoint = `https://${amplitudeHost(region)}${GOOSE_TRACES_PATH}`;
+    const enduser = userId ? encodeResourceValue(userId) : '<your email>';
+    instructions.push(
+      `goose: add this function to your shell profile (bash or zsh). The OTEL_* variables reach only goose and the processes it starts. Set AMPLITUDE_AI_API_KEY or keep the key in your gitignored ${LOCAL_ENV_PATH}:\n  ${gooseShellFunction(endpoint, enduser, privacy).join('\n  ')}`,
+    );
+    if (options.apiKey) {
+      localEnvUpdates.AMPLITUDE_AI_API_KEY = options.apiKey;
+      localEnvUses.push('goose');
+    }
   }
 
   if (harnesses.includes('gemini')) {
@@ -793,7 +892,7 @@ export function runCodingAgentsInit(options: CodingAgentsInitOptions): CodingAge
     const hasHeader = Boolean(header || existingLocalEnv.GEMINI_TELEMETRY_OTLP_HEADERS);
     instructions.push(
       hasHeader
-        ? `Gemini CLI: start gemini from a shell that loads the header: set -a; . ./${LOCAL_ENV_PATH}; set +a`
+        ? `Gemini CLI: load the Git-local settings as text before starting gemini:\n  ${geminiLocalEnvInstructions().join('\n  ')}`
         : `Gemini CLI: export GEMINI_TELEMETRY_OTLP_HEADERS="Authorization=Bearer%20<AMPLITUDE_AI_API_KEY>" in the shell that starts gemini (or re-run with --api-key-stdin to keep it in ${LOCAL_ENV_PATH}).`,
       'Gemini CLI: trust this folder when gemini asks; it ignores .gemini/settings.json in untrusted folders.',
       `Gemini CLI turns git hooks off, so the ${GEMINI_HOOK_NAME} hook adds --trailer flags to the git commit commands it runs (shown in the tool call; needs git ${MIN_GIT_VERSION}+). Gemini prints a one-time warning when it first runs new project hooks.`,
@@ -818,10 +917,12 @@ export function runCodingAgentsInit(options: CodingAgentsInitOptions): CodingAge
     );
   }
 
-  if (localEnvUses.length > 0) {
+  if (localEnvUses.length > 0 && localTracking === 'tracked') {
+    writer.conflict(LOCAL_ENV_PATH, 'remove local.env from the Git index before writing developer settings');
+  } else if (localEnvUses.length > 0) {
     writer.write(
       LOCAL_ENV_PATH,
-      mergeEnvFile(existingLocalEnvText, localEnvUpdates),
+      mergeEnvFile(existingLocalEnvText, localEnvUpdates, migrated),
       `${options.apiKey ? 'API key and settings' : 'settings'} for ${localEnvUses.join(' and ')} (gitignored)`,
       0o600,
     );
@@ -836,7 +937,7 @@ export function runCodingAgentsInit(options: CodingAgentsInitOptions): CodingAge
   );
 
   const ok = !writer.changes.some((c) => c.action === 'conflict');
-  return { ok, dryRun, region, harnesses, changes: writer.changes, warnings, instructions };
+  return { ok, dryRun, region, privacy, harnesses, changes: writer.changes, warnings, instructions };
 }
 
 function newestMtime(dir: string): number | null {
@@ -869,6 +970,30 @@ export function runCodingAgentsDoctor(
   const git = options.git ?? defaultGit;
   const checks: CodingAgentsCheck[] = [];
   const fixInit = 'npx -y -p @amplitude/ai amplitude-ai coding-agents init';
+  const localEnvFile = findLocalEnv(cwd);
+  const localTracking = localEnvFile ? localEnvTracking(localEnvFile) : undefined;
+  const localWarnings: string[] = [];
+  const localEnv = parseLocalEnv(readLocalEnv(localEnvFile, (warning) => localWarnings.push(warning), localTracking));
+  if (localWarnings.length > 0) {
+    checks.push({
+      name: 'coding_agents.local_env',
+      ok: localTracking !== 'tracked',
+      detail: localWarnings.join('. '),
+    });
+  }
+  const shared = readRepoSettings(cwd);
+  const effective = mergeRepoSettings(env, localEnv, shared);
+  const localMode = localEnv.AMPLITUDE_AI_CONTENT_MODE?.trim().toLowerCase();
+  const modeConflict = localMode === 'full' && shared.AMPLITUDE_AI_CONTENT_MODE === 'metadata_only';
+  const mode = effective.AMPLITUDE_AI_CONTENT_MODE || 'full';
+  const zone = effective.AMPLITUDE_SERVER_ZONE || effective.AMPLITUDE_REGION || 'US';
+  const conflictDetail = modeConflict ? '; repository settings take precedence over full content in local.env' : '';
+  const hookSettings = (harness: 'codex' | 'cursor') => ({
+    name: `coding_agents.${harness}_settings`,
+    ok: !modeConflict,
+    detail: `content mode: ${mode}; region: ${zone}${conflictDetail}`,
+  });
+
 
   const hookPath = join(cwd, PREPARE_COMMIT_MSG_PATH);
   const hookExists = existsSync(hookPath);
@@ -950,8 +1075,6 @@ export function runCodingAgentsDoctor(
       ...(!forwarder && { fix: `${fixInit} --harness codex` }),
     });
     const dir = codexHookDir(env, home);
-    const localEnvFile = findLocalEnv(cwd);
-    const localEnv = localEnvFile ? parseLocalEnv(readFileSync(localEnvFile, 'utf8')) : {};
     const hasKey = Boolean(env.AMPLITUDE_AI_API_KEY || env.AMPLITUDE_API_KEY || localEnv.AMPLITUDE_AI_API_KEY || localEnv.AMPLITUDE_API_KEY);
     checks.push({
       name: 'coding_agents.codex_api_key',
@@ -959,6 +1082,7 @@ export function runCodingAgentsDoctor(
       detail: hasKey ? 'present' : 'missing',
       ...(!hasKey && { fix: `${fixInit} --harness codex --api-key-stdin` }),
     });
+    checks.push(hookSettings('codex'));
     const newest = newestMtime(dir);
     const now = options.now ?? Date.now();
     checks.push({
@@ -1002,8 +1126,6 @@ export function runCodingAgentsDoctor(
         }),
       });
     }
-    const localEnvFile = findLocalEnv(cwd);
-    const localEnv = localEnvFile ? parseLocalEnv(readFileSync(localEnvFile, 'utf8')) : {};
     const hasKey = Boolean(
       env.AMPLITUDE_AI_API_KEY || env.AMPLITUDE_API_KEY || localEnv.AMPLITUDE_AI_API_KEY || localEnv.AMPLITUDE_API_KEY,
     );
@@ -1013,6 +1135,7 @@ export function runCodingAgentsDoctor(
       detail: hasKey ? 'present' : 'missing',
       ...(!hasKey && { fix: `${fixInit} --harness cursor --api-key-stdin` }),
     });
+    checks.push(hookSettings('cursor'));
     const spoolDir = cursorSpoolDir(env, home);
     const pending = pendingConversations(spoolDir).length;
     checks.push({
@@ -1040,8 +1163,6 @@ export function runCodingAgentsDoctor(
       ...(!exporting && { fix: `${fixInit} --harness gemini` }),
     });
     if (exporting) {
-      const localEnvFile = findLocalEnv(cwd);
-      const localEnv = localEnvFile ? parseLocalEnv(readFileSync(localEnvFile, 'utf8')) : {};
       const headers = [env.GEMINI_TELEMETRY_OTLP_HEADERS, env.OTEL_EXPORTER_OTLP_HEADERS, localEnv.GEMINI_TELEMETRY_OTLP_HEADERS];
       const hasHeader = headers.some((h) => bearer.test(h ?? ''));
       checks.push({
@@ -1108,6 +1229,14 @@ export function runCodingAgentsDoctor(
         : `${goose} --version failed`,
       ...(!ok && { fix: 'goose update' }),
     });
+    if (ok && env.OTEL_SERVICE_NAME === 'goose' && !env.AGENT_SESSION_ID &&
+      regionFromEndpoint(env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT)) {
+      checks.push({
+        name: 'coding_agents.goose_environment',
+        ok: true,
+        detail: 'Your shell may still export goose telemetry settings. Use the per-run goose function from coding-agents init.',
+      });
+    }
   }
 
   if (hookExists) checks.push(firstCommitCheck(git, cwd));
@@ -1219,7 +1348,7 @@ export async function main(argv: string[]): Promise<number> {
   let requireTrailers = false;
   let apiKeyStdin = false;
   let apiKeyEnv: string | undefined;
-  let privacy: CodingAgentsPrivacy = 'full';
+  let privacy: CodingAgentsPrivacy | undefined;
   let region: CodingAgentsRegion | undefined;
   let dir = process.cwd();
   try {
@@ -1285,7 +1414,7 @@ export async function main(argv: string[]): Promise<number> {
       return result.ok ? 0 : 1;
     }
     process.stdout.write(
-      `amplitude-ai coding-agents init${dryRun ? ' (dry run, nothing written)' : ''} (region=${result.region})\n\n`,
+      `amplitude-ai coding-agents init${dryRun ? ' (dry run, nothing written)' : ''} (region=${result.region}, privacy=${result.privacy})\n\n`,
     );
     for (const c of result.changes) process.stdout.write(`  ${c.action.padEnd(9)} ${c.path}: ${c.detail}\n`);
     for (const w of result.warnings) process.stdout.write(`\n  warning: ${w}\n`);
