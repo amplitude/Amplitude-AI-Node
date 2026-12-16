@@ -48,6 +48,14 @@ with 2FA publishes the first version manually from a clean checkout of `main`
 (`pnpm install --frozen-lockfile && pnpm run build && npm publish --access public`),
 then configures the settings above. Don't use third-party bootstrap tools.
 
+### CLI aliases
+
+Each bin in `package.json` must have a matching npm alias maintained by
+`sdk.dev`. The test and release workflows check the public registry.
+For a new bin, prepare its launcher using the packages under `npm-aliases/`
+as examples. An npm maintainer should publish the alias from its package
+directory before merging the change that adds the bin.
+
 ## Automated Release (after setup)
 
 1. **Bump the version** in `package.json`:
