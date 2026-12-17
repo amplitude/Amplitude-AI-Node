@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.37.1
 
 ### Fixed
 - **Sub-agent user messages and parentage on `AmplitudeAgentExporter` and `enableOtel()` (AA-153262).** When an orchestrator delegates to sub-agents (e.g., Strands "Agents as Tools") or invokes a post-processing helper agent within the same OpenTelemetry trace, only the trace's root agent emits `[Agent] User Message` unless a span explicitly sets `amplitude.message.source = "user"`. Sub-agent `[Agent] AI Response` and `[Agent] Tool Call` events are preserved and now infer `[Agent] Parent Agent ID` from the root agent when unset. `AmplitudeAgentExporter` also forwards `[Agent] Parent Span ID`.
