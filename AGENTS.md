@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Package: `@amplitude/ai` v0.37.0
+Package: `@amplitude/ai` v0.37.1
 
 ## Install
 
