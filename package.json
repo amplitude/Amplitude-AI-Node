@@ -1,6 +1,6 @@
 {
   "name": "@amplitude/ai",
-  "version": "0.36.1",
+  "version": "0.37.0",
   "private": false,
   "description": "Amplitude AI SDK - LLM usage tracking for Amplitude Analytics",
   "keywords": [
@@ -113,6 +113,7 @@
     "./utils/costs": "./dist/utils/costs.js",
     "./utils/debug": "./dist/utils/debug.js",
     "./utils/git_metadata": "./dist/utils/git_metadata.js",
+    "./utils/live-price-data": "./dist/utils/live-price-data.js",
     "./utils/logger": "./dist/utils/logger.js",
     "./utils/model-tiers": "./dist/utils/model-tiers.js",
     "./utils/openai-provider": "./dist/utils/openai-provider.js",
