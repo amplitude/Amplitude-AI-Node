@@ -159,6 +159,9 @@ jobs:
             }
           ' "$RUNNER_TEMP/pack.json"
 
+      - name: Verify npm CLI aliases
+        run: node scripts/verify-npm-cli-aliases.mjs
+
       # npx must name the scoped package. Guide URLs track main or a release tag.
       # A feature-branch ref 404s once that branch is deleted.
       - name: Lint docs commands and URLs
