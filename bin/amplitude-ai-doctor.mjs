@@ -14,7 +14,7 @@ if (keyEnvIdx !== -1 && keyEnvIdx + 1 >= args.length) {
 const apiKeyEnv = keyEnvIdx !== -1 ? args[keyEnvIdx + 1] : undefined;
 const verifyIdx = args.indexOf('--verify');
 if (verifyIdx !== -1 && verifyIdx + 1 >= args.length) {
-  process.stderr.write(`Error: --verify requires an argument.\nUsage: amplitude-ai doctor --verify '<envelope JSON>' [--transport a2a|acp|http] [--json]\n`);
+  process.stderr.write(`Error: --verify requires an argument.\nUsage: amplitude-ai doctor --verify '<envelope JSON>' [--transport a2a|acp|http] [--recipient ID] [--direction request|response] [--require-binding] [--json]\n`);
   process.exit(1);
 }
 const transportIdx = args.indexOf('--transport');
@@ -24,8 +24,22 @@ if (transportIdx !== -1 && !['a2a', 'acp', 'http'].includes(args[transportIdx + 
 }
 const transport = transportIdx !== -1 ? args[transportIdx + 1] : undefined;
 
+const recipientIdx = args.indexOf('--recipient');
+const directionIdx = args.indexOf('--direction');
+const requireBinding = args.includes('--require-binding');
+const recipient = recipientIdx === -1 ? undefined : args[recipientIdx + 1];
+const expectedDirection = directionIdx === -1 ? undefined : args[directionIdx + 1];
+if (recipientIdx !== -1 && (!recipient || recipient.startsWith('--'))) {
+  process.stderr.write('Error: --recipient requires an ID.\n');
+  process.exit(1);
+}
+if (directionIdx !== -1 && !['request', 'response'].includes(expectedDirection)) {
+  process.stderr.write('Error: --direction must be request or response.\n');
+  process.exit(1);
+}
+
 if (verifyIdx !== -1) {
-  const report = runVerify(args[verifyIdx + 1], { transport });
+  const report = runVerify(args[verifyIdx + 1], { transport, recipient, expectedDirection, requireBinding });
   process.stdout.write(jsonMode ? `${JSON.stringify(report, null, 2)}\n` : formatVerifyReport(report));
   process.exit(report.verify_result === 'ok' ? 0 : 1);
 } else if (fillRatesMode) {

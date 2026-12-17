@@ -5,6 +5,25 @@
 ### Fixed
 - **Sub-agent user messages and parentage on `AmplitudeAgentExporter` and `enableOtel()` (AA-153262).** When an orchestrator delegates to sub-agents (e.g., Strands "Agents as Tools") or invokes a post-processing helper agent within the same OpenTelemetry trace, only the trace's root agent emits `[Agent] User Message` unless a span explicitly sets `amplitude.message.source = "user"`. Sub-agent `[Agent] AI Response` and `[Agent] Tool Call` events are preserved and now infer `[Agent] Parent Agent ID` from the root agent when unset. `AmplitudeAgentExporter` also forwards `[Agent] Parent Span ID`.
 
+## 0.37.0
+
+### Changed
+- Coding-agent setup retains the previous content mode when `--privacy` is omitted. Set `--privacy full` explicitly to switch a metadata-only setup back to full content. Commit the generated settings file with Codex and Cursor hooks.
+- Replace earlier goose telemetry exports in your shell profile with the per-run function printed by setup.
+
+- Updated Cursor hook lookup and coding-agent diagnostics.
+- Added npm launchers for the hook and coding-agents commands.
+- Added opt-in agent context binding and corresponding doctor options.
+
+### Behavior change
+- HTTP context joins sessions when both services configure `AMPLITUDE_AI_CONTEXT_KEYS`, or when the receiver explicitly opts in to unsigned adoption with `acceptUnsignedHttp: true`.
+
+### Fixed
+- Aligned content redaction across observed functions, Gemini system prompts, and pipeline helpers.
+- Validated external pricing data before applying live updates.
+- **Strands cost on `AmplitudeAgentExporter` and `enableOtel()`.** A span whose `gen_ai.provider.name` is a framework name (`strands-agents`) or `unknown` now prices a Bedrock model ID or Bedrock application inference profile ARN at Bedrock rates, instead of recording no cost. Model hosts such as `bedrock` or `openai` are unchanged.
+- **Failed tools and model calls on `AmplitudeAgentExporter` and `enableOtel()`.** A span with an ERROR status, or an `execute_tool` span with `gen_ai.tool.status == "error"` (Strands), now records `Tool Success = false` / `Is Error = true` even without `error.type`, and passes `errorType` through when present. The error message comes from the span status message/description, then the last exception event.
+
 ## 0.36.1
 
 ### Security

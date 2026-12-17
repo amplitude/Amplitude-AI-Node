@@ -59,7 +59,7 @@
         {
           "name": "[Agent] Context Verify Result",
           "type": "string",
-          "description": "Agent context: why the inbound context was or was not trusted: ok, unsigned, unsupported_alg, bad_signature, unknown_kid, expired, not_yet_valid or malformed."
+          "description": "Agent context: why the inbound context was or was not trusted: ok, unsigned, unsupported_alg, bad_signature, binding_mismatch, unknown_kid, expired, not_yet_valid or malformed."
         },
         {
           "name": "[Agent] Actor Type",
@@ -392,7 +392,7 @@
         {
           "name": "[Agent] Context Verify Result",
           "type": "string",
-          "description": "Agent context: why the inbound context was or was not trusted: ok, unsigned, unsupported_alg, bad_signature, unknown_kid, expired, not_yet_valid or malformed."
+          "description": "Agent context: why the inbound context was or was not trusted: ok, unsigned, unsupported_alg, bad_signature, binding_mismatch, unknown_kid, expired, not_yet_valid or malformed."
         },
         {
           "name": "[Agent] Actor Type",
@@ -889,7 +889,7 @@
         {
           "name": "[Agent] Context Verify Result",
           "type": "string",
-          "description": "Agent context: why the inbound context was or was not trusted: ok, unsigned, unsupported_alg, bad_signature, unknown_kid, expired, not_yet_valid or malformed."
+          "description": "Agent context: why the inbound context was or was not trusted: ok, unsigned, unsupported_alg, bad_signature, binding_mismatch, unknown_kid, expired, not_yet_valid or malformed."
         },
         {
           "name": "[Agent] Actor Type",
@@ -1165,7 +1165,7 @@
         {
           "name": "[Agent] Context Verify Result",
           "type": "string",
-          "description": "Agent context: why the inbound context was or was not trusted: ok, unsigned, unsupported_alg, bad_signature, unknown_kid, expired, not_yet_valid or malformed."
+          "description": "Agent context: why the inbound context was or was not trusted: ok, unsigned, unsupported_alg, bad_signature, binding_mismatch, unknown_kid, expired, not_yet_valid or malformed."
         },
         {
           "name": "[Agent] Actor Type",
@@ -1375,7 +1375,7 @@
         {
           "name": "[Agent] Context Verify Result",
           "type": "string",
-          "description": "Agent context: why the inbound context was or was not trusted: ok, unsigned, unsupported_alg, bad_signature, unknown_kid, expired, not_yet_valid or malformed."
+          "description": "Agent context: why the inbound context was or was not trusted: ok, unsigned, unsupported_alg, bad_signature, binding_mismatch, unknown_kid, expired, not_yet_valid or malformed."
         },
         {
           "name": "[Agent] Actor Type",
@@ -1599,7 +1599,7 @@
         {
           "name": "[Agent] Context Verify Result",
           "type": "string",
-          "description": "Agent context: why the inbound context was or was not trusted: ok, unsigned, unsupported_alg, bad_signature, unknown_kid, expired, not_yet_valid or malformed."
+          "description": "Agent context: why the inbound context was or was not trusted: ok, unsigned, unsupported_alg, bad_signature, binding_mismatch, unknown_kid, expired, not_yet_valid or malformed."
         },
         {
           "name": "[Agent] Actor Type",
@@ -1794,7 +1794,7 @@
         {
           "name": "[Agent] Context Verify Result",
           "type": "string",
-          "description": "Agent context: why the inbound context was or was not trusted: ok, unsigned, unsupported_alg, bad_signature, unknown_kid, expired, not_yet_valid or malformed."
+          "description": "Agent context: why the inbound context was or was not trusted: ok, unsigned, unsupported_alg, bad_signature, binding_mismatch, unknown_kid, expired, not_yet_valid or malformed."
         },
         {
           "name": "[Agent] Actor Type",
@@ -1965,7 +1965,7 @@
         {
           "name": "[Agent] Context Verify Result",
           "type": "string",
-          "description": "Agent context: why the inbound context was or was not trusted: ok, unsigned, unsupported_alg, bad_signature, unknown_kid, expired, not_yet_valid or malformed."
+          "description": "Agent context: why the inbound context was or was not trusted: ok, unsigned, unsupported_alg, bad_signature, binding_mismatch, unknown_kid, expired, not_yet_valid or malformed."
         },
         {
           "name": "[Agent] Actor Type",

@@ -15,15 +15,31 @@ npx -y -p @amplitude/ai amplitude-ai coding-agents init --harness goose --dry-ru
 npx -y -p @amplitude/ai amplitude-ai coding-agents init --harness goose
 ```
 
-goose has no lifecycle hooks, so `init` installs the commit hook and workflow and prints this block for the shell profile that starts goose (CLI) or the environment of the desktop app:
+goose has no lifecycle hooks, so `init` installs the commit hook and workflow and prints a per-run function for your Bash or Zsh profile:
 
 ```sh
-export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=https://api.amplitude.com/otlp/v1/traces
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<AMPLITUDE_AI_API_KEY>"
-export OTEL_RESOURCE_ATTRIBUTES="enduser.id=<your git email>"
-export OTEL_SERVICE_NAME=goose
-export OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true
+goose() {
+  local key="${AMPLITUDE_AI_API_KEY:-}" local_env=
+  if [ -z "$key" ]; then
+    local root tracked
+    root="$(git rev-parse --show-toplevel 2>/dev/null)" || root=
+    if [ -n "$root" ] && tracked="$(git -C "$root" ls-files -- .amplitude-ai/local.env 2>/dev/null)" && [ -z "$tracked" ]; then
+      local_env="$root/.amplitude-ai/local.env"
+    fi
+    if [ -n "$local_env" ] && [ -r "$local_env" ]; then
+      key="$(sed -n 's/^AMPLITUDE_AI_API_KEY=//p' "$local_env" | tail -n 1)"
+    fi
+  fi
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=https://api.amplitude.com/otlp/v1/traces \
+  OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20$key" \
+  OTEL_RESOURCE_ATTRIBUTES='enduser.id=<your git email>' \
+  OTEL_SERVICE_NAME=goose \
+  OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true \
+  command goose "$@"
+}
 ```
+
+The function limits telemetry variables to goose and the processes it starts. Set `AMPLITUDE_AI_API_KEY` or use the gitignored `.amplitude-ai/local.env`. For the desktop app, set telemetry in the environment of its own launcher. Remove earlier global goose telemetry exports from your shell profile.
 
 - EU: `https://api.eu.amplitude.com/otlp/v1/traces`.
 - `OTEL_SERVICE_NAME` is the agent ID: Amplitude reads `gen_ai.agent.id`, not the `gen_ai.agent.name` goose sets.
@@ -32,7 +48,7 @@ export OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true
 
 ## Content gate
 
-`OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true` adds `gen_ai.input.messages`, `gen_ai.output.messages`, tool arguments and results. `init --privacy metadata` leaves it out: model, tokens, tool names and success still flow. See [privacy.md](privacy.md).
+`OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true` adds `gen_ai.input.messages`, `gen_ai.output.messages`, tool arguments and results. `init --privacy metadata` sets it to `false`: model, tokens, tool names and success still flow. See [privacy.md](privacy.md).
 
 ## What carries over
 
@@ -63,4 +79,4 @@ Agent sessions join what happened to the code afterwards. Full recipe: [code-out
 
 ## Coding-agent prompt
 
-> Instrument goose with Amplitude following https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/goose.md. Run `coding-agents init --harness goose --dry-run`, show me the plan, ask whether to send prompts and tool details, then run it and tell me where to put the environment block.
+> Instrument goose with Amplitude following https://raw.githubusercontent.com/amplitude/Amplitude-AI-Node/main/docs/integrations/goose.md. Run `coding-agents init --harness goose --dry-run`, show me the plan, ask whether to send prompts and tool details, then run it and tell me where to put the goose shell function.

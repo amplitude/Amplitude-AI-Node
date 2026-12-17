@@ -31,7 +31,7 @@ Omit the second argument to use pattern masking only. A callback runs after the 
 | Email | `[email]` |
 | US phone, and international numbers in E.164 (`+` then 7 to 15 digits) | `[phone]` |
 | US Social Security number, dashed (`123-45-6789`) or spaced (`123 45 6789`) | `[ssn]` |
-| Card number, 16 digits in groups of four | `[credit_card]` |
+| Card number, 13–19 digits, plain or grouped with spaces, hyphens or dots. Checksum required for newly covered shapes. | `[credit_card]` |
 | IPv4, and IPv6 including `::1` and bracketed URL forms such as `http://[::1]:8080` | `[ip_address]` |
 | A whole value that is a `data:` base64 URL, or raw base64 long enough to be an image | `[base64 image redacted]` |
 

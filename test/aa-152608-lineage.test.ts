@@ -69,7 +69,7 @@ describe('AA-152608 multi-agent lineage', () => {
     });
     const headers = _sessionStorage.run(ctx, () => injectContext());
     expect(headers['x-amplitude-parent-agent-id']).toBe('orchestrator');
-    expect(extractContext(headers).parentAgentId).toBe('orchestrator');
+    expect(extractContext(headers, { acceptUnsignedHttp: true }).parentAgentId).toBe('orchestrator');
   });
 
   it('marks a delegated user message as coming from an agent unless overridden', () => {

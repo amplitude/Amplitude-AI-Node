@@ -152,8 +152,11 @@ describe('L-OT1: stack traces', () => {
   it('full without captureStackTrace: exception stack not read', () => {
     const { amp } = client({ contentMode: 'full', captureStackTrace: false });
     failingSpan();
-    expect(props(amp, '[Agent] Span')['[Agent] Stack Trace']).toBeUndefined();
-    expect(JSON.stringify(amp.events)).not.toContain(CANARY);
+    const p = props(amp, '[Agent] Span');
+    expect(p['[Agent] Stack Trace']).toBeUndefined();
+    expect(JSON.stringify(amp.events)).not.toContain('at failingSpan');
+    expect(String(p['[Agent] Error Message'])).toContain(CANARY);
+    expect(String(p['[Agent] Error Message'])).not.toContain(EMAIL);
   });
 
   it('full + captureStackTrace + redactPii: stack sent and redacted', () => {

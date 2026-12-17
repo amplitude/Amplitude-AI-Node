@@ -21,7 +21,17 @@ npx -y -p @amplitude/ai amplitude-ai coding-agents init --harness copilot
 
 ```sh
 copilot() {
-  local key="${AMPLITUDE_AI_API_KEY:-$(sed -n 's/^AMPLITUDE_AI_API_KEY=//p' "$(git rev-parse --show-toplevel 2>/dev/null)/.amplitude-ai/local.env" 2>/dev/null)}"
+  local key="${AMPLITUDE_AI_API_KEY:-}" local_env=
+  if [ -z "$key" ]; then
+    local root tracked
+    root="$(git rev-parse --show-toplevel 2>/dev/null)" || root=
+    if [ -n "$root" ] && tracked="$(git -C "$root" ls-files -- .amplitude-ai/local.env 2>/dev/null)" && [ -z "$tracked" ]; then
+      local_env="$root/.amplitude-ai/local.env"
+    fi
+    if [ -n "$local_env" ] && [ -r "$local_env" ]; then
+      key="$(sed -n 's/^AMPLITUDE_AI_API_KEY=//p' "$local_env" | tail -n 1)"
+    fi
+  fi
   COPILOT_OTEL_ENABLED=true \
   OTEL_EXPORTER_OTLP_ENDPOINT=https://api.amplitude.com/otlp \
   OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20$key" \

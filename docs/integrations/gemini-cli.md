@@ -46,10 +46,20 @@ When `package.json` lists `@amplitude/ai`, the hook calls `node_modules/.bin/amp
 
 - EU: `https://api.eu.amplitude.com/otlp` (`--region eu`).
 - Gemini CLI has one OTLP destination. If `telemetry` already points at another collector or at Google Cloud, `init` reports a `conflict` and changes nothing; `--force` points it at Amplitude.
-- The key goes to the gitignored `.amplitude-ai/local.env` (mode 0600) as `GEMINI_TELEMETRY_OTLP_HEADERS=Authorization=Bearer%20<key>`, next to `OTEL_RESOURCE_ATTRIBUTES=enduser.id=<your git email>`. Gemini CLI reads both from its environment, so start it from a shell that loads the file:
+- The key goes to the gitignored `.amplitude-ai/local.env` (mode 0600) as `GEMINI_TELEMETRY_OTLP_HEADERS=Authorization=Bearer%20<key>`, next to `OTEL_RESOURCE_ATTRIBUTES=enduser.id=<your git email>`. Gemini CLI reads both from its environment, so load the two values as text from the repository root before starting it:
 
   ```sh
-  set -a; . ./.amplitude-ai/local.env; set +a
+  amplitude_gemini_env() {
+    local local_env= root tracked
+    root="$(git rev-parse --show-toplevel 2>/dev/null)" || return 1
+    tracked="$(git -C "$root" ls-files -- .amplitude-ai/local.env 2>/dev/null)" || return 1
+    [ -z "$tracked" ] || return 1
+    local_env="$root/.amplitude-ai/local.env"
+    [ -r "$local_env" ] || return 1
+    export GEMINI_TELEMETRY_OTLP_HEADERS="${GEMINI_TELEMETRY_OTLP_HEADERS:-$(sed -n 's/^GEMINI_TELEMETRY_OTLP_HEADERS=//p' "$local_env" | tail -n 1)}"
+    export OTEL_RESOURCE_ATTRIBUTES="${OTEL_RESOURCE_ATTRIBUTES:-$(sed -n 's/^OTEL_RESOURCE_ATTRIBUTES=//p' "$local_env" | tail -n 1)}"
+  }
+  amplitude_gemini_env
   gemini
   ```
 

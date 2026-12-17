@@ -19,7 +19,18 @@ import { AIConfig } from '../src/config.js';
 import { _sessionStorage, SessionContext } from '../src/context.js';
 import { MockAmplitudeAI } from '../src/testing.js';
 import { ConfigurationError } from '../src/exceptions.js';
-import { extractContext, injectContext, mintContext } from '../src/propagation.js';
+import {
+  extractA2aMetadata,
+  extractAcpMeta,
+  extractContext,
+  injectA2aMetadata,
+  injectA2aResponseMetadata,
+  injectAcpMeta,
+  injectAcpResultMeta,
+  injectContext,
+  injectResponseHeaders,
+  mintContext,
+} from '../src/propagation.js';
 
 const K1 = 'k1-secret-0123456789abcdef0123456789';
 const K2 = 'k2-secret-fedcba9876543210fedcba9876';
@@ -87,7 +98,7 @@ describe('ContextPolicy', () => {
     expect(p.pairwiseVersions).toEqual([1]);
     expect(p.acceptUnsignedHttp).toBe(false);
     expect(ContextPolicy.fromEnv({}).canSign).toBe(false);
-    expect(ContextPolicy.fromEnv({}).acceptUnsignedHttp).toBe(true);
+    expect(ContextPolicy.fromEnv({}).acceptUnsignedHttp).toBe(false);
   });
 
   it('untrusts a stripped signature once keys are configured', () => {
@@ -296,8 +307,9 @@ describe('warnings', () => {
   });
 
   it('warns once that unsigned HTTP adoption is deprecated', () => {
-    extractContext({ 'x-amplitude-session-id': 's1' }, { policy: new ContextPolicy() });
-    extractContext({ 'x-amplitude-session-id': 's2' }, { policy: new ContextPolicy() });
+    const policy = new ContextPolicy({ acceptUnsignedHttp: true });
+    extractContext({ 'x-amplitude-session-id': 's1' }, { policy });
+    extractContext({ 'x-amplitude-session-id': 's2' }, { policy });
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0]?.[0])).toMatch(/deprecated/);
   });
@@ -318,7 +330,7 @@ describe('HTTP propagation', () => {
       'x-amplitude-identity-type': 'account',
     });
     expect(headers).not.toHaveProperty('x-amplitude-context-sig');
-    expect(extractContext(headers)).toMatchObject({ verifyResult: 'unsigned', sessionId: 'sess-1', userId: 'u1', agentId: 'svc-a' });
+    expect(extractContext(headers)).toMatchObject({ verifyResult: 'unsigned', peerSessionId: 'sess-1', peerAgentId: 'svc-a' });
   });
 
   it('signs when a key is configured, and leaves identity out on request', () => {
@@ -340,7 +352,7 @@ describe('HTTP propagation', () => {
     );
   });
 
-  it('adopts headers from released SDKs (no identity type) during the deprecation window', () => {
+  it('adopts headers from released SDKs (no identity type) when explicitly enabled', () => {
     const legacy = {
       traceparent: TP,
       'x-amplitude-session-id': 'sess-old',
@@ -348,7 +360,7 @@ describe('HTTP propagation', () => {
       'x-amplitude-parent-agent-id': 'old-root',
       'x-amplitude-user-id': 'u-old',
     };
-    expect(extractContext(legacy, { policy: new ContextPolicy() })).toEqual({
+    expect(extractContext(legacy, { policy: new ContextPolicy({ acceptUnsignedHttp: true }) })).toEqual({
       verifyResult: 'unsigned',
       sessionId: 'sess-old',
       userId: 'u-old',
@@ -372,7 +384,58 @@ describe('HTTP propagation', () => {
   });
 
   it('reads the first value of a repeated header', () => {
-    expect(extractContext({ 'x-amplitude-session-id': ['a', 'b'] }, { policy: new ContextPolicy() }).sessionId).toBe('a');
+    expect(extractContext({ 'x-amplitude-session-id': ['a', 'b'] }, { policy: new ContextPolicy() }).peerSessionId).toBe('a');
+  });
+});
+
+describe('signed context binding', () => {
+  const ctx = new SessionContext({ sessionId: 's1', agentId: 'buyer' });
+  const recipient = 'seller';
+  const receiver = new ContextPolicy({ signingKeys: { k1: K1 }, recipient, requireBinding: true });
+  const expected = { policy: receiver, expectedDirection: 'request' as const };
+  const send = { policy, recipient, bindContext: true };
+
+  it('requires an explicit recipient for strict receivers', () => {
+    expect(() => new ContextPolicy({ requireBinding: true })).toThrow(/recipient ID/);
+  });
+
+  it('accepts legacy signed traffic under the default policy', () => {
+    const wire = signedWire('http');
+    expect(extractContext(wire, { policy, now: NOW }).verifyResult).toBe('ok');
+    expect(extractContext(wire, { ...expected, now: NOW }).verifyResult).toBe('binding_mismatch');
+  });
+
+  it('binds minted contexts to requests and keeps them reusable until expiry', () => {
+    const wire = mintContext({ ...send, sessionId: 's1' });
+    expect(extractContext(wire, expected).verifyResult).toBe('ok');
+    expect(extractContext(wire, expected).verifyResult).toBe('ok');
+    expect(extractContext(wire, { ...expected, expectedDirection: 'response' }).verifyResult).toBe('binding_mismatch');
+  });
+
+  it('accepts bound requests on each supported transport', () => {
+    _sessionStorage.run(ctx, () => {
+      expect(extractA2aMetadata(injectA2aMetadata(undefined, send), expected).verifyResult).toBe('ok');
+      expect(extractAcpMeta(injectAcpMeta(undefined, send), expected).verifyResult).toBe('ok');
+      expect(extractContext(injectContext(undefined, send), expected).verifyResult).toBe('ok');
+    });
+  });
+
+  it('checks the expected direction of bound responses', () => {
+    _sessionStorage.run(ctx, () => {
+      const reply = { ...expected, expectedDirection: 'response' as const };
+      const a2a = injectA2aResponseMetadata(undefined, send);
+      const acp = injectAcpResultMeta(undefined, send);
+      const http = injectResponseHeaders(undefined, send);
+      expect(extractA2aMetadata(a2a, reply).verifyResult).toBe('ok');
+      expect(extractAcpMeta(acp, reply).verifyResult).toBe('ok');
+      expect(extractContext(http, reply).verifyResult).toBe('ok');
+
+      const context = extractA2aMetadata(a2a, expected);
+      expect(context).toMatchObject({ verifyResult: 'binding_mismatch', peerSessionId: 's1' });
+      expect(new MockAmplitudeAI().agent('seller').session({ context }).sessionId).not.toBe('s1');
+      expect(extractAcpMeta(acp, expected).verifyResult).toBe('binding_mismatch');
+      expect(extractContext(http, expected).verifyResult).toBe('binding_mismatch');
+    });
   });
 });
 
