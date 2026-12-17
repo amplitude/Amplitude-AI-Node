@@ -23,6 +23,8 @@ import {
   PROP_IDLE_TIMEOUT_MINUTES,
   PROP_INPUT_TOKENS,
   PROP_OUTPUT_TOKENS,
+  PROP_PARENT_AGENT_ID,
+  PROP_PARENT_SPAN_ID,
   PROP_SESSION_ID,
   PROP_SYSTEM_PROMPT,
   PROP_TOOL_INPUT,
@@ -319,3 +321,149 @@ describe('an SDK session ID that differs from gen_ai.conversation.id', () => {
     ).toHaveLength(1);
   });
 });
+
+function chatSpan(
+  spanId: string,
+  opts: {
+    userText: string;
+    aiText?: string;
+    agentId?: string | null;
+    parentSpanId?: string;
+    traceId?: string;
+    extraAttrs?: Record<string, unknown>;
+  },
+): Record<string, unknown> {
+  const attributes: Record<string, unknown> = {
+    'enduser.id': 'u1',
+    'gen_ai.conversation.id': 'c1',
+    'gen_ai.operation.name': 'chat',
+    'gen_ai.provider.name': 'strands-agents',
+    'gen_ai.request.model': 'anthropic.claude-sonnet-4-6',
+    'gen_ai.usage.input_tokens': 100,
+    'gen_ai.usage.output_tokens': 20,
+    'gen_ai.input.messages': JSON.stringify([
+      { role: 'user', parts: [{ type: 'text', content: opts.userText }] },
+    ]),
+    'gen_ai.output.messages': JSON.stringify([
+      { role: 'assistant', parts: [{ type: 'text', content: opts.aiText ?? 'ok' }] },
+    ]),
+    ...opts.extraAttrs,
+  };
+  if (opts.agentId != null) {
+    attributes['gen_ai.agent.id'] = opts.agentId;
+  }
+  const traceId = opts.traceId ?? '00000000000000000000000000000def';
+  return {
+    name: 'chat',
+    spanContext: () => ({ traceId, spanId }),
+    parentSpanId: opts.parentSpanId,
+    attributes,
+    events: [],
+    instrumentationScope: { name: 'strands.telemetry.tracer' },
+    resource: { attributes: {} },
+    startTime: [1, 0],
+    endTime: [1, 500_000],
+    status: { code: 0 },
+  };
+}
+
+function runSpans(path: 'exporter' | 'mapper', spans: Record<string, unknown>[]) {
+  const { ai, events } = newClient();
+  if (path === 'exporter') {
+    const exporter = new AmplitudeAgentExporter({ amplitudeAI: ai, privacyConfig: full() });
+    exporter.export(spans as never, () => {});
+  } else {
+    const mapper = new SpanEventMapper({ amplitude: ai.amplitude, privacyConfig: full() });
+    const processor = new AmplitudeEventSpanProcessor(mapper);
+    for (const span of spans) processor.onStart(span as never);
+    for (const span of spans) processor.onEnd(span as never);
+  }
+  return events;
+}
+
+describe.each(['exporter', 'mapper'] as const)('multi-agent trace user turns (%s)', (path) => {
+  it('suppresses sub-agent and post-processing user messages and infers parent agent', () => {
+    const spans = [
+      chatSpan('0000000000000001', {
+        userText: 'temporary lock card',
+        aiText: 'calling banking',
+        agentId: 'chatbot_orchestrator_agent',
+      }),
+      chatSpan('0000000000000002', {
+        userText: '{"context": "In Acorns Banking", "customer_query": "Please lock my card"}',
+        aiText: 'locked',
+        agentId: 'banking_assistant',
+        parentSpanId: '000000000000000a',
+      }),
+      chatSpan('0000000000000003', {
+        userText: 'temporary lock card',
+        aiText: 'Your card is locked.',
+        agentId: 'chatbot_orchestrator_agent',
+      }),
+      chatSpan('0000000000000004', {
+        userText: 'Customer message: temporary lock card\n\nAssistant response: Your card is locked.',
+        aiText: 'Suggested replies',
+        agentId: 'suggested_replies',
+        parentSpanId: '0000000000000014',
+      }),
+    ];
+    const events = runSpans(path, spans);
+    const users = byType(events, EVENT_USER_MESSAGE);
+    const ais = byType(events, EVENT_AI_RESPONSE);
+
+    expect(users).toHaveLength(1);
+    expect(text(users[0]!)).toBe('temporary lock card');
+    expect(users[0]!.event_properties[PROP_AGENT_ID]).toBe('chatbot_orchestrator_agent');
+
+    expect(ais).toHaveLength(4);
+    const subAis = ais.filter((e) =>
+      ['banking_assistant', 'suggested_replies'].includes(String(e.event_properties[PROP_AGENT_ID])),
+    );
+    expect(subAis).toHaveLength(2);
+    for (const e of subAis) {
+      expect(e.event_properties[PROP_PARENT_AGENT_ID]).toBe('chatbot_orchestrator_agent');
+      expect(['000000000000000a', '0000000000000014']).toContain(
+        e.event_properties[PROP_PARENT_SPAN_ID],
+      );
+    }
+    const rootAis = ais.filter(
+      (e) => e.event_properties[PROP_AGENT_ID] === 'chatbot_orchestrator_agent',
+    );
+    expect(rootAis.every((e) => e.event_properties[PROP_PARENT_AGENT_ID] == null)).toBe(true);
+  });
+
+  it('keeps all distinct user messages for a single-agent multi-turn trace', () => {
+    const spans = [
+      chatSpan('0000000000000001', { userText: 'Hi', agentId: 'orchestrator' }),
+      chatSpan('0000000000000002', { userText: 'What is my balance?', agentId: 'orchestrator' }),
+    ];
+    const users = byType(runSpans(path, spans), EVENT_USER_MESSAGE);
+    expect(users.map(text)).toEqual(['Hi', 'What is my balance?']);
+  });
+
+  it('suppresses named sub-agent user messages when the root agent is unnamed', () => {
+    const spans = [
+      chatSpan('0000000000000001', { userText: 'real user prompt', agentId: null }),
+      chatSpan('0000000000000002', {
+        userText: '{"customer_query": "delegated"}',
+        agentId: 'sub_agent',
+      }),
+    ];
+    const users = byType(runSpans(path, spans), EVENT_USER_MESSAGE);
+    expect(users.map(text)).toEqual(['real user prompt']);
+  });
+
+  it('honors explicit amplitude.message.source = user on sub-agent spans', () => {
+    const spans = [
+      chatSpan('0000000000000001', { userText: 'turn 1', agentId: 'orchestrator' }),
+      chatSpan('0000000000000002', {
+        userText: 'explicit user turn',
+        agentId: 'specialist',
+        extraAttrs: { 'amplitude.message.source': 'user' },
+      }),
+    ];
+    const users = byType(runSpans(path, spans), EVENT_USER_MESSAGE);
+    expect(users.map(text)).toEqual(['turn 1', 'explicit user turn']);
+  });
+});
+

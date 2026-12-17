@@ -301,7 +301,7 @@ export class SpanEventMapper {
     if (!traceId) traceId = otelTraceKey;
     const turnId = ctx?.nextTurnId() ?? null;
     let agentId = ctx?.agentId ?? strOrNull(attrs[AMP_AGENT_ID]);
-    const parentAgentId = ctx?.parentAgentId ?? strOrNull(attrs[AMP_PARENT_AGENT_ID]);
+    let parentAgentId = ctx?.parentAgentId ?? strOrNull(attrs[AMP_PARENT_AGENT_ID]);
     const env =
       ctx?.env ?? strOrNull(attrs[AMP_ENV]) ?? deploymentEnvironment(span, attrs);
     const customerOrgId = ctx?.customerOrgId ?? strOrNull(attrs[AMP_CUSTOMER_ORG_ID]);
@@ -375,6 +375,11 @@ export class SpanEventMapper {
     const otelAgentName = attrs[GENAI_AGENT_NAME];
     if (otelAgentId && !agentId) {
       agentId = String(otelAgentId);
+    }
+    const spanAgentId =
+      strOrNull(attrs[GENAI_AGENT_ID]) ?? strOrNull(attrs[AMP_AGENT_ID]) ?? ctx?.agentId ?? null;
+    if (!parentAgentId) {
+      parentAgentId = this._traceState.inferredParentAgent(otelTraceKey, spanAgentId);
     }
 
     const extraProps = this._buildExtraProperties(attrs, {
@@ -581,9 +586,18 @@ export class SpanEventMapper {
       // In a tool loop every model span repeats the history, so a user
       // message is sent once per trace.
       this._traceState.markModelSpan(fields.otelTraceKey);
+      const ownAgentId =
+        strOrNull(attrs[GENAI_AGENT_ID]) ??
+        strOrNull(attrs[AMP_AGENT_ID]) ??
+        getActiveContext()?.agentId ??
+        null;
+      const explicitUserSource = strOrNull(attrs[AMP_MESSAGE_SOURCE]) === 'user';
       const userContent =
         fields.userContent &&
-        this._traceState.firstUserMessage(fields.otelTraceKey, fields.userContent)
+        this._traceState.firstUserMessage(fields.otelTraceKey, fields.userContent, {
+          agentId: ownAgentId,
+          explicitUserSource,
+        })
           ? fields.userContent
           : null;
       const emittedUser = Boolean(userContent && !fields.skipAutoUser);

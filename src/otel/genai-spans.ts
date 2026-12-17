@@ -413,12 +413,15 @@ export function deploymentEnvironment(span: GenAiSpanLike, attrs: Attrs): string
 // Per-trace state
 // ---------------------------------------------------------------------------
 
+const UNSET = Symbol('UNSET');
+
 interface TraceEntry {
   sessionId: string | null;
   userId: string | null;
   agentId: string | null;
   modelSpan: boolean;
   users: Set<string>;
+  rootAgentId: string | null | typeof UNSET;
 }
 
 /** Bounded per-trace memory shared across spans of one trace. */
@@ -433,7 +436,14 @@ export class TraceState {
   private _entry(traceId: string): TraceEntry {
     let entry = this._traces.get(traceId);
     if (entry == null) {
-      entry = { sessionId: null, userId: null, agentId: null, modelSpan: false, users: new Set() };
+      entry = {
+        sessionId: null,
+        userId: null,
+        agentId: null,
+        modelSpan: false,
+        users: new Set(),
+        rootAgentId: UNSET,
+      };
       this._traces.set(traceId, entry);
       while (this._traces.size > this._max) {
         const oldest = this._traces.keys().next().value;
@@ -471,14 +481,46 @@ export class TraceState {
     return Boolean(traceId && this._traces.get(traceId)?.modelSpan);
   }
 
-  /** True the first time `text` is seen as a user message in this trace. */
-  firstUserMessage(traceId: string | null | undefined, text: string): boolean {
+  /**
+   * True when `text` should emit a user message in this trace.
+   *
+   * The first agent to emit a user message in a trace becomes the trace's root
+   * agent. Subsequent model spans from a different agent in the same trace are
+   * suppressed unless `explicitUserSource` is true, while the root agent keeps
+   * text-hash deduplication across tool loops.
+   */
+  firstUserMessage(
+    traceId: string | null | undefined,
+    text: string,
+    opts?: { agentId?: string | null; explicitUserSource?: boolean },
+  ): boolean {
     if (!traceId) return true;
     const digest = createHash('sha256').update(text, 'utf8').digest('hex');
-    const users = this._entry(traceId).users;
-    if (users.has(digest)) return false;
-    users.add(digest);
+    const entry = this._entry(traceId);
+    const agentId = opts?.agentId ?? null;
+    if (entry.rootAgentId === UNSET) {
+      entry.rootAgentId = agentId;
+    } else if (!opts?.explicitUserSource && agentId !== entry.rootAgentId) {
+      return false;
+    }
+    if (entry.users.has(digest)) return false;
+    entry.users.add(digest);
     return true;
+  }
+
+  /** Return the trace's root agent id when `agentId` belongs to a different sub-agent. */
+  inferredParentAgent(
+    traceId: string | null | undefined,
+    agentId: string | null | undefined,
+  ): string | null {
+    if (!traceId || !agentId) return null;
+    const entry = this._traces.get(traceId);
+    if (entry == null) return null;
+    const root = entry.rootAgentId === UNSET ? entry.agentId : entry.rootAgentId;
+    if (typeof root === 'string' && root && root !== agentId) {
+      return root;
+    }
+    return null;
   }
 }
 
