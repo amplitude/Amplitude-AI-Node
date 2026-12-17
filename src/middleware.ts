@@ -123,7 +123,7 @@ export function createAmplitudeAIMiddleware(options: MiddlewareOptions) {
     const headers = _headerRecord(req.headers) ?? {};
     const inbound = acceptContext
       ? resolveInboundContext(
-          extractContext(headers, { policy: contextPolicy, acceptUnsignedHttp: false }),
+          extractContext(headers, { policy: contextPolicy, acceptUnsignedHttp: false, expectedDirection: 'request' }),
         )
       : null;
     const userId = userIdResolver(req) ?? inbound?.userId ?? null;

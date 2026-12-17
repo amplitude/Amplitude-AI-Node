@@ -10,6 +10,7 @@ import {
   mapCursorSpool,
   runCursorHook,
 } from '../../src/cli/hook-cursor.js';
+import { REPO_SETTINGS_PATH } from '../../src/cli/local-env.js';
 import type { AmplitudeEvent } from '../../src/types.js';
 
 const FIXTURES = join(__dirname, '../fixtures/cursor');
@@ -187,6 +188,41 @@ describe('runCursorHook', () => {
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
+  });
+
+  it.each([false, true])('applies repository settings when the developer file is tracked (%s)', async (tracked) => {
+    const repo = join(home, 'repo');
+    mkdirSync(join(repo, '.amplitude-ai'), { recursive: true });
+    expect(spawnSync('git', ['init', '-q'], { cwd: repo }).status).toBe(0);
+    const relative = '.amplitude-ai/local.env';
+    writeFileSync(join(repo, relative), 'AMPLITUDE_AI_API_KEY=local-fixture\nAMPLITUDE_AI_CONTENT_MODE=full\nAMPLITUDE_SERVER_ZONE=US\n');
+    writeFileSync(join(repo, REPO_SETTINGS_PATH), JSON.stringify({
+      AMPLITUDE_AI_CONTENT_MODE: 'metadata_only',
+      AMPLITUDE_SERVER_ZONE: 'EU',
+    }));
+    const paths = tracked ? [REPO_SETTINGS_PATH, relative] : [REPO_SETTINGS_PATH];
+    expect(spawnSync('git', ['add', '--', ...paths], { cwd: repo }).status).toBe(0);
+    const { bodies, fetchImpl } = mockFetch();
+    const stderr = vi.fn();
+    const invoke = async (extra: Record<string, string>) => {
+      for (const [i, input] of inputs.entries()) {
+        await runCursorHook({ ...input, workspace_roots: [repo] }, {
+          env: env({ AMPLITUDE_USER_ID: 'u1', ...extra }),
+          now: () => i,
+          fetchImpl,
+          stderr,
+        });
+      }
+    };
+    if (tracked) {
+      await invoke({});
+      expect(fetchImpl).not.toHaveBeenCalled();
+      expect(stderr).toHaveBeenCalledWith(expect.stringContaining('ignoring tracked local.env'));
+    }
+    await invoke({ AMPLITUDE_AI_API_KEY: SECRET });
+    expect(bodies[0]?.api_key).toBe(SECRET);
+    expect(JSON.stringify(bodies)).not.toContain('Commit the fix');
+    expect(fetchImpl).toHaveBeenCalledWith(expect.stringContaining('api.eu.amplitude.com'), expect.any(Object));
   });
 
   it('drops the spool without a key and never throws', async () => {

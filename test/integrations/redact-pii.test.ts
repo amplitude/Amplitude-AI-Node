@@ -88,3 +88,18 @@ describe('redact-pii.mjs matches the SDK patterns', () => {
     expect(redactAgentContent(null)).toBeNull();
   });
 });
+
+it.each([
+    '4222222222222',
+    '42222222222226',
+    '422222222222226',
+    '4222222222222220',
+    '42222222222222220',
+    '422222222222222224',
+    '4222222222222222224',
+    '4222 222222 22226',
+    '4222.2222.2222.2220',
+    '4222-222222-2226',
+])('redacts card candidate %s in pipeline content', (card) => {
+  expect(redactAgentContent(card)).toBe('[credit_card]');
+});

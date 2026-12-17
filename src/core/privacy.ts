@@ -45,7 +45,24 @@ const EMAIL_RE = new RegExp(
 // regex cost is bounded by what is actually sent.
 const MAX_TEXT_LENGTH = 100_000;
 const PHONE_RE = /\b\(?([0-9]{3})\)?[-. ]?([0-9]{3})[-. ]?([0-9]{4})\b/g;
-const CREDIT_CARD_RE = /\b(?:\d{4}[-\s]?){3}\d{4}\b/g;
+// Keep the previous 16-digit shapes and checksum other 13–19 digit candidates.
+const LEGACY_CREDIT_CARD_RE = /^(?:\d{4}[-\s]?){3}\d{4}$/;
+const CREDIT_CARD_RE = /\b(?:\d(?:[ .\t-]?\d){12,18}(?![ .\t-]?\d)|(?:\d{4}[-\s]?){3}\d{4})\b/g;
+
+function redactCardNumber(candidate: string) {
+  if (LEGACY_CREDIT_CARD_RE.test(candidate)) return '[credit_card]';
+  const digits = candidate.replace(/\D/g, '');
+  let checksum = 0;
+  for (let i = digits.length - 1; i >= 0; i--) {
+    let digit = digits.charCodeAt(i) - 48;
+    if ((digits.length - i) % 2 === 0) {
+      digit *= 2;
+      if (digit > 9) digit -= 9;
+    }
+    checksum += digit;
+  }
+  return checksum % 10 === 0 ? '[credit_card]' : candidate;
+}
 const SSN_RE = /\b\d{3}-\d{2}-\d{4}\b/g;
 const SSN_SPACE_RE = /\b\d{3} \d{2} \d{4}\b/g;
 const IPV4_RE = /\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/g;
@@ -120,13 +137,13 @@ export function redactPiiPatterns(text: unknown): string {
   }
   let result = text;
   result = result.replace(EMAIL_RE, '[email]');
+  result = result.replace(INTL_PHONE_RE, '[phone]');
+  result = result.replace(CREDIT_CARD_RE, redactCardNumber);
   result = result.replace(PHONE_RE, '[phone]');
-  result = result.replace(CREDIT_CARD_RE, '[credit_card]');
   result = result.replace(SSN_RE, '[ssn]');
   result = result.replace(SSN_SPACE_RE, '[ssn]');
   result = result.replace(IPV4_RE, '[ip_address]');
   result = result.replace(IPV6_RE, '[ip_address]');
-  result = result.replace(INTL_PHONE_RE, '[phone]');
   return result;
 }
 
@@ -620,7 +637,7 @@ export class PrivacyConfig {
   }
 
   sanitizeSystemPrompt(systemPrompt: string | null): Record<string, unknown> {
-    if (!systemPrompt) return {};
+    if (typeof systemPrompt !== 'string' || systemPrompt.length === 0) return {};
 
     const result: Record<string, unknown> = {
       [PROP_SYSTEM_PROMPT_LENGTH]: systemPrompt.length,

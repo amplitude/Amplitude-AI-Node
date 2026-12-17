@@ -15,7 +15,7 @@ import {
 } from './context.js';
 import { agentContextSpanAttributes } from './agent-context-properties.js';
 import { _getOtelOwner } from './client.js';
-import { PrivacyConfig, redactPiiPatterns } from './core/privacy.js';
+import { PrivacyConfig, redactPiiPatterns, sanitizeStructuredContent } from './core/privacy.js';
 import { trackSpan, trackToolCall } from './core/tracking.js';
 import {
   AMP_AGENT_ID,
@@ -548,6 +548,12 @@ function _serializeState(
   return { value: String(value) };
 }
 
+function _sanitizeSpanState(state: Record<string, unknown>, pc: PrivacyConfig): string | undefined {
+  const json = JSON.stringify(state);
+  if (json === undefined) return undefined;
+  return JSON.stringify(sanitizeStructuredContent(JSON.parse(json), pc.redactPii, pc));
+}
+
 // ---------------------------------------------------------------------------
 // OTEL tracer detection — used by observe() to emit real OTEL spans when
 // the SDK's OTEL pipeline is active (so AmplitudeEventSpanProcessor handles
@@ -671,7 +677,8 @@ function _wrapObserve<T extends AnyFn>(fn: T, opts: ObserveOptions): T {
             span.setAttribute(key, value);
           }
           if (inputState != null && gateOpen) {
-            span.setAttribute(AMP_INPUT_STATE, JSON.stringify(inputState));
+            const sanitized = _sanitizeSpanState(inputState, pc);
+            if (sanitized !== undefined) span.setAttribute(AMP_INPUT_STATE, sanitized);
           }
 
           let result: unknown = undefined;
@@ -680,7 +687,8 @@ function _wrapObserve<T extends AnyFn>(fn: T, opts: ObserveOptions): T {
             if (gateOpen) {
               const outputState = _serializeState(result, pc);
               if (outputState != null) {
-                span.setAttribute(AMP_OUTPUT_STATE, JSON.stringify(outputState));
+                const sanitized = _sanitizeSpanState(outputState, pc);
+                if (sanitized !== undefined) span.setAttribute(AMP_OUTPUT_STATE, sanitized);
               }
             }
             return result;
@@ -691,7 +699,8 @@ function _wrapObserve<T extends AnyFn>(fn: T, opts: ObserveOptions): T {
             // survives; only the raw message body is stripped.
             if (gateOpen) {
               const msg = exc instanceof Error ? exc.message : String(exc);
-              span.setStatus({ code: 2, message: msg });
+              const sanitized = pc.applyCustomRedaction(pc.redactPii ? redactPiiPatterns(msg) : msg);
+              span.setStatus({ code: 2, message: sanitized });
             } else {
               span.setStatus({ code: 2 });
             }

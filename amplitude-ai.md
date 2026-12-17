@@ -150,7 +150,7 @@ Create `src/lib/amplitude.ts` (or the project's conventional lib path, as listed
 
 **Choose `contentMode` based on privacy needs:**
 
-- **`full`** — captures full prompt/response text. Best for debugging and enrichment. `redactPii` defaults to `true` in this mode, so emails, phone numbers (US and international E.164), SSNs, credit cards, and IPv4/IPv6 addresses are scrubbed automatically. Use `customRedactionPatterns` (strings or `{ pattern, replacement }` objects) and `customRedactionFn` for domain-specific PII. Only set `redactPii: false` with explicit customer consent.
+- **`full`** — captures full prompt/response text. Best for debugging and enrichment. `redactPii` defaults to `true` in this mode, so emails, phone numbers (US and international E.164), SSNs, credit cards (13–19 digits, plain or grouped with spaces, hyphens or dots), and IPv4/IPv6 addresses are scrubbed automatically. Use `customRedactionPatterns` (strings or `{ pattern, replacement }` objects) and `customRedactionFn` for domain-specific PII. Only set `redactPii: false` with explicit customer consent.
 - **`metadata_only`** — captures token counts, latency, model, cost, but no text. Use for sensitive PII or regulated data.
 - **`customer_enriched`** — no text captured by default, but the customer can send enriched summaries via `trackSessionEnrichment()`.
 
@@ -896,13 +896,15 @@ Skip this step unless Phase 1 found coding agents. There are two different jobs;
    npx -y -p @amplitude/ai amplitude-ai coding-agents init --dry-run
    printf %s "$AMPLITUDE_AI_API_KEY" | npx -y -p @amplitude/ai amplitude-ai coding-agents init --api-key-stdin
    ```
-   Pass `--harness claude-code|codex|goose|cursor|gemini|copilot` (repeatable) to limit it (with no `--harness`, Cursor, Gemini CLI and Copilot are included only when the repo has their files), `--privacy metadata` to send no prompt or response text, `--region eu` for EU projects (re-running without it keeps the region already set up), and `--api-key-env NAME` when the key is in another variable. The key is read as `AMPLITUDE_AI_API_KEY`, falling back to `AMPLITUDE_API_KEY`. Never put it on the command line or in a committed file: init writes it only to gitignored files (`.claude/settings.local.json`, `.amplitude-ai/local.env`).
+   Pass `--harness claude-code|codex|goose|cursor|gemini|copilot` (repeatable) to limit it (with no `--harness`, Cursor, Gemini CLI and Copilot are included only when the repo has their files), `--privacy metadata` to send no prompt or response text (re-running without `--privacy` keeps the existing mode), `--region eu` for EU projects (re-running without it keeps the region already set up), and `--api-key-env NAME` when the key is in another variable. The key is read as `AMPLITUDE_AI_API_KEY`, falling back to `AMPLITUDE_API_KEY`. Never put it on the command line or in a committed file: init writes it only to gitignored files (`.claude/settings.local.json`, `.amplitude-ai/local.env`).
 2. Init writes:
    - `.githooks/prepare-commit-msg` and `git config core.hooksPath .githooks` (plus a `package.json` `prepare` script that sets it on install), which add `Agent-Session-Id` and `Agent-Name` trailers to commits an agent makes, plus `Agent-Trigger` when the session's trigger is known (`AMPLITUDE_SESSION_TRIGGER` from the environment or `.amplitude-ai/local.env`, else `ci` in CI, else for Codex the rollout's `source`), the same value as `[Agent] Session Trigger`. Human commits are untouched. If the repo already has a hook manager (husky, another `core.hooksPath`), init leaves it alone, reports a `conflict` and exits 1; add the trailer lines to the existing hook instead. An unmodified hook from an earlier release is upgraded in place.
    - `.github/workflows/agent-outcomes.yml`, which sends each code outcome as an `[Agent] Score` on the session that wrote the commit (Evaluation Source `outcome`, timed at the commit's author date): `commit_merged`, `commit_reverted`, `deploy_succeeded` and `deploy_failed` per commit, and for each session in a merged PR `ci_passed_first_run`, `review_rounds`, `review_count`, `changes_requested_count`, `hours_open` and `hours_to_first_review`, each with `agent_trigger` and `agent_setup_version`. Only commits with an `Agent-Session-Id` trailer are scored, so Gemini CLI, Copilot and Buzz sessions get none. Don't add product events for outcomes. Tell the developer to add the `AMPLITUDE_API_KEY` repository secret; the workflow does nothing without it.
    - Session events carry `[Agent] Session Trigger`: `interactive`, `headless`, `ci`, `scheduled` or `event`, omitted when the harness can't tell. CI runs are `ci` on their own. Where an agent runs on a schedule or from a webhook, set `AMPLITUDE_SESSION_TRIGGER=scheduled` or `event` in that job's environment; it also sets the commit trailer. Codex and Cursor events also carry `[Agent] Root Agent Name` and `[Agent] Agent Chain Depth` (1 for the root, more for a subagent).
-   - Claude Code: OpenTelemetry settings in `.claude/settings.json`. Codex: a `Stop` hook in `.codex/hooks.json` running `amplitude-ai hook codex`, which each developer approves once with `/hooks`. goose: the environment block to export, printed rather than written. Cursor: agent hooks in `.cursor/hooks.json` running `amplitude-ai hook cursor`, which spools each event locally and sends the conversation when the agent stops; add `@amplitude/ai` as a dev dependency first so the hooks skip `npx`. Gemini CLI: a `telemetry` block in `.gemini/settings.json`, with the key header in `.amplitude-ai/local.env`; the developer starts `gemini` from a shell that loads it and trusts the folder. Copilot: a `copilot()` shell function for the CLI (it scopes the OpenTelemetry variables to Copilot runs) and the VS Code user settings, printed rather than written.
+   - Claude Code: OpenTelemetry settings in `.claude/settings.json`. Codex: a `Stop` hook in `.codex/hooks.json` running `amplitude-ai hook codex`, which each developer approves once with `/hooks`. goose: a printed `goose()` function that scopes telemetry to each run. Cursor: agent hooks in `.cursor/hooks.json` running `amplitude-ai hook cursor`, which spools each event locally and sends the conversation when the agent stops; add `@amplitude/ai` as a dev dependency first so the hooks skip `npx`. Gemini CLI: a `telemetry` block in `.gemini/settings.json`, with the key header in `.amplitude-ai/local.env`; the developer starts `gemini` from a shell that loads it and trusts the folder. Copilot: a `copilot()` shell function for the CLI (it scopes the OpenTelemetry variables to Copilot runs) and the VS Code user settings, printed rather than written.
 3. Run `npx -y -p @amplitude/ai amplitude-ai coding-agents doctor` and fix every failure it reports.
+   - Commit `.amplitude-ai-settings.json` with the Codex and Cursor hooks to share the content mode and region. Keep `.amplitude-ai/local.env` gitignored.
+
 4. Point the developer at `docs/integrations/claude-code.md`, `codex.md`, `goose.md`, `cursor.md`, `gemini-cli.md` and `copilot.md` for the content gates and verification, and at `docs/integrations/recipes/code-outcomes.md` for the commit evaluators and the session-to-commit join.
 
 ### Agents in other processes
@@ -917,10 +919,10 @@ import {
 // Caller, inside session.run(). The end-user ID is not sent by default.
 message.metadata = injectA2aMetadata(message.metadata);
 const reply = await client.sendMessage({ message });
-s.trackToolCall('call_seller', latencyMs, true, { peer: extractA2aMetadata(reply.metadata) });
+s.trackToolCall('call_seller', latencyMs, true, { peer: extractA2aMetadata(reply.metadata, { expectedDirection: 'response' }) });
 
 // Receiver
-const session = agent.session({ context: extractA2aMetadata(message.metadata) });
+const session = agent.session({ context: extractA2aMetadata(message.metadata, { expectedDirection: 'request' }) });
 await session.run(async () => {
   const result = await handle(message);
   return { ...result, metadata: injectA2aResponseMetadata(result.metadata) };
@@ -935,7 +937,8 @@ Rules for the coding agent:
 - **Identity.** A2A and ACP send no user ID by default. `identity: 'pairwise'` with `recipient` (the peer's AgentCard URL or agent ID) sends a stable per-recipient pseudonym and needs `AMPLITUDE_AI_PAIRWISE_SALTS`; `identity: 'raw'` sends the user ID and requires a signing key.
 - **Replies link both ways.** The receiver returns its context with `injectA2aResponseMetadata`, `injectAcpResultMeta` or `injectResponseHeaders`. The caller attaches it to that one call with `trackToolCall(..., { peer })` or `peerProperties(extracted)`, which is safe when one agent fans out to several peers at once.
 - **Business events.** Spread `contextProperties()` into product events tracked with the Amplitude SDK, for example `amplitude.track('Checkout Completed', { orderId, ...contextProperties() })`, so outcomes join the agent session. It returns `{}` outside a session and never includes the user ID. For an outcome tracked later or in another service, use `contextProperties({ context: extracted })`.
-- **ACP and HTTP.** ACP uses `injectAcpMeta` / `extractAcpMeta` on `params._meta`. HTTP uses `injectContext` / `extractContext`, or `createAmplitudeAIMiddleware({ ..., acceptContext: true })`. Unsigned HTTP headers are still adopted by `extractContext` in this release, with a one-time deprecation warning; the next major release treats them as untrusted. The middleware never adopts unsigned headers.
+- **Signed binding.** After updating both peers, send with `bindContext: true` and the peer's exact `recipient`. Receive with a policy naming its own `recipient` and `requireBinding: true`, and specify the expected direction. An unbound signature can be presented to any key holder until it expires. For a peer outside the trust boundary, pass a policy without signing keys and pass `identity: 'none'`.
+- **ACP and HTTP.** ACP uses `injectAcpMeta` / `extractAcpMeta` on `params._meta`. HTTP uses `injectContext` / `extractContext`, or `createAmplitudeAIMiddleware({ ..., acceptContext: true })`. By default, `extractContext` treats unsigned HTTP headers as untrusted peer context. Configure signing keys on both services to join sessions, or explicitly set `acceptUnsignedHttp: true` on trusted internal routes. The middleware never adopts unsigned headers.
 - **Browsers and mobile apps** can't hold a key: their backend mints a signed context with `mintContext({ sessionId, userId })` and the client forwards it unchanged.
 - **Advertise it.** An A2A server adds the optional (`required: false`) extension to its AgentCard with `declareA2aExtension(agentCard)`.
 - Provider wrappers' `propagateContext` headers to LLM providers are never signed and never carry the user ID.
@@ -1176,7 +1179,7 @@ PR body should include:
     - [ ] Agent defined at module level (not inside request handler)
     - [ ] (Local LLM only) `totalCostUsd: 0` passed on every `trackAiMessage` call
     - [ ] (Frontend: yes only) `sessionId` reset on new conversation — not persisted indefinitely in `localStorage`
-    - [ ] (Coding agents only) `coding-agents doctor` passes; `.claude/settings.local.json` and `.amplitude-ai/` are gitignored and not committed
+    - [ ] (Coding agents only) `coding-agents doctor` passes; `.claude/settings.local.json` and `.amplitude-ai/local.env` are gitignored. Commit `.amplitude-ai-settings.json` when using Codex or Cursor
     - [ ] (Coding agents only) `AMPLITUDE_API_KEY` repository secret added for `agent-outcomes.yml`
 
 ### Step 5b: Reviewer guide

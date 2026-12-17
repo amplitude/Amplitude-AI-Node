@@ -308,6 +308,7 @@ export {
   type AgentContext,
   type ActorType,
   type ContextTrust,
+  type ContextDirection,
   type IdentityMode,
   type IdentityType,
   type VerifyResult,
