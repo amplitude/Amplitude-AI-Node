@@ -8,9 +8,15 @@
 
 import { randomUUID } from 'node:crypto';
 import type { AmplitudeAI } from '../client.js';
-import { PROP_IDLE_TIMEOUT_MINUTES } from '../core/constants.js';
+import {
+  PROP_IDLE_TIMEOUT_MINUTES,
+  PROP_PARENT_AGENT_ID,
+  PROP_PARENT_SPAN_ID,
+} from '../core/constants.js';
 import type { PrivacyConfig } from '../core/privacy.js';
 import {
+  AMP_MESSAGE_SOURCE,
+  AMP_PARENT_AGENT_ID,
   GENAI_REASONING_OUTPUT_TOKENS,
   GENAI_USAGE_COST,
 } from '../otel/conventions.js';
@@ -237,11 +243,17 @@ export class AmplitudeAgentExporter {
       warnMissingStrandsSession(span);
     }
     const sessionId = resolvedSessionId ?? `otel-${runKey}`;
-    const agentId =
-      _normalizeOtelString(attrs['gen_ai.agent.id']) ?? inheritedAgent ?? undefined;
+    const ownAgentId = _normalizeOtelString(attrs['gen_ai.agent.id']);
+    const agentId = ownAgentId ?? inheritedAgent ?? undefined;
+    const parentAgentId =
+      _normalizeOtelString(attrs[AMP_PARENT_AGENT_ID]) ??
+      this._traceState.inferredParentAgent(otelTraceKey, agentId) ??
+      undefined;
     const env = deploymentEnvironment(span, attrs) ?? undefined;
     const eventProperties: Record<string, unknown> = {};
     if (sessionSource) eventProperties[PROP_SESSION_ID_SOURCE] = sessionSource;
+    if (parentAgentId) eventProperties[PROP_PARENT_AGENT_ID] = parentAgentId;
+    if (span.parentSpanId) eventProperties[PROP_PARENT_SPAN_ID] = span.parentSpanId;
     if (this._idleTimeoutMinutes != null) {
       eventProperties[PROP_IDLE_TIMEOUT_MINUTES] = this._idleTimeoutMinutes;
     }
@@ -251,6 +263,7 @@ export class AmplitudeAgentExporter {
       sessionId,
       traceId: spanCtx?.traceId,
       agentId,
+      parentAgentId,
       env,
       eventProperties: Object.keys(eventProperties).length > 0 ? eventProperties : undefined,
       privacyConfig: this._privacyConfig,
@@ -331,7 +344,14 @@ export class AmplitudeAgentExporter {
       // message is sent once per trace.
       this._traceState.markModelSpan(otelTraceKey);
       const userContent = extractUserContent(attrs);
-      if (userContent && this._traceState.firstUserMessage(otelTraceKey, userContent)) {
+      const explicitUserSource = _normalizeOtelString(attrs[AMP_MESSAGE_SOURCE]) === 'user';
+      if (
+        userContent &&
+        this._traceState.firstUserMessage(otelTraceKey, userContent, {
+          agentId: ownAgentId,
+          explicitUserSource,
+        })
+      ) {
         this._ai.trackUserMessage({ ...identity, content: userContent });
       }
     }
